@@ -130,6 +130,9 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 /* Pied de carte : quand une carte est étirée à la hauteur de sa voisine, son dernier bloc (boutons de choix,
    légende, chiffres clés) descend en bas de la carte au lieu de laisser un vide dessous. */
 [class*="st-key-card"] > :last-child { margin-top:auto; }
+/* Carte Répartition : quand elle est étirée, l'anneau se centre dans l'espace libre au lieu de laisser un vide. */
+.st-key-card_rep > [data-testid="stElementContainer"]:has([data-testid="stPlotlyChart"]) { flex:1 1 auto !important; height:auto !important; display:flex; flex-direction:column; justify-content:center; }
+.st-key-card_rep [data-testid="stFullScreenFrame"] { margin-top:auto; margin-bottom:auto; }
 /* Deux cartes côte à côte : même hauteur */
 [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-card"]):last-child { flex:1 1 auto; }
 [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] > [class*="st-key-card"] { height:100%; }
@@ -228,6 +231,9 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 .ov-wbar { display:flex; height:8px; border-radius:5px; overflow:hidden; background:#EEF2F8; min-width:84px; }
 .st-key-card_strat .ov-table th { font-size:10.5px; }
 .st-key-card_strat .ov-table td { padding:10px 8px; }
+.ov-poids th, .ov-poids td { padding:5px 8px !important; font-size:12px; }
+.ov-poids th { text-transform:none; letter-spacing:0; white-space:nowrap; }
+.ov-dotc { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; vertical-align:middle; }
 .st-key-card_compare .ov-table td:nth-child(8) { white-space:nowrap; }
 .ov-cell b { color:#0A2540; } .ov-cell .ov-pill { margin-left:6px; vertical-align:1px; }
 .ov-wbar span { display:block; height:100%; }

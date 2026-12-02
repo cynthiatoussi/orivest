@@ -552,6 +552,18 @@ def page_synthese():
                            ui.pct(yi["tracking_error"]) if yi else "–"])
         md(ui.table(["Stratégie", "Répartition", "Rendement", "Risque", "Sharpe", "Tracking error"], lignes,
                     num_cols={2, 3, 4, 5}, classes_lignes=cl))
+        # Poids par action de chaque stratégie : explique les barres colorées de la colonne Répartition
+        if n_act >= 4 and not eq.get("identique"):
+            ordre = list(x["poids"])
+            tete = "".join(f'<th class="n"><span class="ov-dotc" style="background:{coul[a]}"></span>{ui.e(code(a))}</th>'
+                           for a in ordre)
+            corps = "".join(
+                f'<tr class="{"rec" if y["cle"] == x["cle"] else ""}"><td>{ui.e(COURT[y["cle"]])}</td>'
+                + "".join(f'<td class="n">{ui.pct(y["poids"][a])}</td>' for a in ordre) + "</tr>"
+                for y in s["strategies"] if y["possible"])
+            md(f'<div class="ov-mini" style="margin-top:6px">Poids par action</div><div class="ov-scroll">'
+               f'<table class="ov-table ov-poids"><thead><tr><th>Stratégie</th>{tete}</tr></thead>'
+               f'<tbody>{corps}</tbody></table></div>')
         possibles = [y["cle"] for y in s["strategies"] if y["possible"]]
         if ss.get("w_strategie") not in possibles:
             ss.w_strategie = x["cle"]
