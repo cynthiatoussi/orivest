@@ -1,16 +1,20 @@
-"""Identité visuelle d'Orivest : styles, logo, formats français, petits composants HTML."""
+"""Identité visuelle d'Orivest Private Wealth : styles, logo, formats français, composants HTML et graphiques."""
 import html
+import math
 
+import pandas as pd
 import plotly.graph_objects as go
 
 C = {
-    "fond": "#F3F5F9", "surface": "#FFFFFF", "ligne": "#E4E9F1", "texte": "#0B1B33", "gris": "#5A6A82",
-    "pale": "#8794A8", "navy": "#0A2540", "accent": "#2155E6", "teal": "#0E8C7E", "or": "#B08A4A",
+    "fond": "#F3F5F9", "surface": "#FFFFFF", "surface2": "#F7F9FC", "ligne": "#E4E9F1", "ligne2": "#CBD4E2",
+    "texte": "#0B1B33", "gris": "#5A6A82", "pale": "#8794A8", "navy": "#0A2540", "navy2": "#13386A",
+    "accent": "#2155E6", "accent_soft": "#EAF0FF", "teal": "#0E8C7E", "or": "#B08A4A", "orange": "#D9930D",
     "indice": "#8E9AAF", "pos": "#0B8A4E", "neg": "#D2382C", "warn": "#B26A00",
 }
-SERIES = ["#2155E6", "#0E8C7E", "#B08A4A", "#7A4FD6", "#D9930D", "#13386A", "#C2417A", "#4C9AC9", "#6F8F2E", "#8E5A3C"]
+# Couleurs des actions, dans l'ordre (les 4 premières sont celles de l'Orivest d'origine)
+SERIES = ["#2155E6", "#0E8C7E", "#D9930D", "#7C5CD6", "#13386A", "#C2417A", "#4C9AC9", "#6F8F2E", "#B08A4A", "#8E5A3C"]
 
-LOGO = """<svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><defs>
+LOGO = """<svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><defs>
 <linearGradient id="og" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F8E7BC"/><stop offset=".55" stop-color="#D9B06A"/><stop offset="1" stop-color="#9C7A3C"/></linearGradient>
 <linearGradient id="ob" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#13386A"/><stop offset="1" stop-color="#0A2540"/></linearGradient></defs>
 <rect x=".5" y=".5" width="39" height="39" rx="11.5" fill="url(#ob)"/>
@@ -20,48 +24,168 @@ LOGO = """<svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><de
 
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap');
-html, body, [class*="css"], .stMarkdown, .stText, input, textarea, button { font-family: 'Manrope', system-ui, sans-serif; }
-h1, h2, h3, .ov-big { font-family: 'Sora', system-ui, sans-serif !important; letter-spacing: -0.02em; color: #0A2540; }
-h1 { font-size: 1.9rem !important; font-weight: 600 !important; }
-h2 { font-size: 1.25rem !important; font-weight: 600 !important; }
-h3 { font-size: 1.05rem !important; font-weight: 600 !important; }
-.block-container { padding-top: 2.2rem; max-width: 1240px; }
-[data-testid="stSidebar"] { background: #0A2540; }
-[data-testid="stSidebar"] * { color: #DCE4F0; }
-[data-testid="stSidebar"] a[data-testid="stSidebarNavLink"] span { color: #DCE4F0 !important; font-weight: 500; }
-[data-testid="stSidebar"] a[aria-current="page"] { background: rgba(255,255,255,.10) !important; }
-[data-testid="stSidebar"] input, [data-testid="stSidebar"] [data-baseweb="input"] * { color: #0B1B33 !important; }
-[data-testid="stSidebar"] [data-testid="stExpander"] { border-color: rgba(255,255,255,.18); }
-.ov-brand { display:flex; align-items:center; gap:10px; margin: 2px 0 14px; }
-.ov-brand b { font-family:'Sora',sans-serif; font-size:17px; letter-spacing:.14em; color:#FFFFFF; }
-.ov-brand small { display:block; font-size:10.5px; letter-spacing:.12em; color:#A9B8D0; text-transform:uppercase; }
-.ov-eyebrow { font-size:11.5px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:#8794A8; margin-bottom:2px; }
-.ov-lead { color:#5A6A82; font-size:14.5px; max-width: 75ch; margin-top:-6px; }
-.ov-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:14px; margin: 8px 0 18px; }
-.ov-kpi { background:#FFFFFF; border:1px solid #E4E9F1; border-radius:14px; padding:14px 16px; min-width:0; }
-.ov-kpi .l { font-size:12px; color:#5A6A82; font-weight:600; }
-.ov-kpi .v { font-family:'Sora',sans-serif; font-size:24px; font-weight:600; color:#0A2540; margin-top:4px; font-variant-numeric: tabular-nums; }
-.ov-kpi .x { font-size:12px; color:#8794A8; margin-top:4px; line-height:1.35; }
-.ov-kpi.accent { border-color:#2155E6; box-shadow: inset 3px 0 0 #2155E6; }
-.ov-note { padding:11px 14px; border-radius:12px; font-size:13.5px; line-height:1.5; margin: 6px 0 10px; border:1px solid transparent; }
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+:root { --f-display:"Sora",system-ui,-apple-system,"Segoe UI",sans-serif; --f-body:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif; }
+html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp textarea, .stApp button, .stApp td, .stApp th { font-family: var(--f-body); }
+
+/* Fond clair imposé, même si l'ordinateur est en mode sombre */
+.stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] { background:#F3F5F9 !important; color:#0B1B33 !important; }
+[data-testid="stHeader"] { background:transparent !important; }
+[data-testid="stHeader"] * { color:#0A2540 !important; }
+[data-testid="stToolbar"] { display:none; }
+.block-container { padding-top:1.6rem !important; padding-bottom:3rem !important; max-width:1320px; }
+[data-testid="stMain"] h1, [data-testid="stMain"] h2, [data-testid="stMain"] h3 { font-family:var(--f-display) !important; color:#0A2540 !important; letter-spacing:-.02em; }
+[data-testid="stMain"] [data-testid="stMarkdownContainer"] p, [data-testid="stMain"] [data-testid="stMarkdownContainer"] li { color:#0B1B33; }
+[data-testid="stMain"] [data-testid="stCaptionContainer"], [data-testid="stMain"] [data-testid="stCaptionContainer"] * { color:#5A6A82 !important; }
+[data-testid="stMain"] [data-testid="stWidgetLabel"], [data-testid="stMain"] [data-testid="stWidgetLabel"] * { color:#0B1B33 !important; font-weight:600; }
+[data-testid="stMain"] [data-baseweb="input"], [data-testid="stMain"] [data-baseweb="base-input"], [data-testid="stMain"] [data-baseweb="textarea"],
+[data-testid="stMain"] input, [data-testid="stMain"] textarea { background:#FFFFFF !important; color:#0B1B33 !important; -webkit-text-fill-color:#0B1B33; }
+[data-testid="stMain"] [data-baseweb] { border-color:#CBD4E2; }
+[data-testid="stMain"] [data-testid="stNumberInput"] button { background:#FFFFFF !important; color:#0B1B33 !important; }
+[data-testid="stMain"] [data-testid="stNumberInput"] button svg { fill:#0B1B33 !important; }
+[data-testid="stMain"] button[kind="secondary"] { background:#FFFFFF !important; color:#0A2540 !important; border:1px solid #CBD4E2 !important; border-radius:10px; font-weight:600; }
+[data-testid="stMain"] button[kind="secondary"] * { color:#0A2540 !important; }
+[data-testid="stMain"] button[kind="primary"] { background:#0A2540 !important; border-color:#0A2540 !important; color:#FFFFFF !important; border-radius:10px; font-weight:600; }
+[data-testid="stMain"] button[kind="primary"] * { color:#FFFFFF !important; }
+[data-testid="stMain"] [data-testid="stRadio"] label, [data-testid="stMain"] [data-testid="stRadio"] label * { color:#0B1B33 !important; }
+[data-testid="stMain"] [data-testid="stRadio"] label > div:first-child { background:#FFFFFF !important; border:2px solid #CBD4E2 !important; }
+[data-testid="stMain"] [data-testid="stRadio"] label > div:first-child > div { background:#FFFFFF !important; }
+[data-testid="stMain"] [data-testid="stRadio"] label:has(input:checked) > div:first-child { background:#2155E6 !important; border-color:#2155E6 !important; }
+[data-testid="stMain"] [data-testid="stButtonGroup"] button { background:#FFFFFF !important; border:1px solid #CBD4E2 !important; color:#5A6A82 !important; font-weight:600; }
+[data-testid="stMain"] [data-testid="stButtonGroup"] button * { color:inherit !important; }
+[data-testid="stMain"] [data-testid="stButtonGroup"] button[kind*="Active"], [data-testid="stMain"] [data-testid="stButtonGroup"] button[aria-checked="true"] { background:#EAF0FF !important; border-color:#2155E6 !important; color:#0A2540 !important; }
+[data-testid="stMain"] [data-testid="stExpander"] details { background:#FFFFFF !important; border-color:#E4E9F1 !important; border-radius:14px; }
+[data-testid="stMain"] [data-testid="stExpander"] summary, [data-testid="stMain"] [data-testid="stExpander"] summary * { color:#0A2540 !important; font-weight:600; }
+[data-testid="stMain"] [data-testid="stPageLink"] a p { color:#2155E6 !important; font-weight:700; font-size:13px; }
+[data-testid="stMain"] [data-testid="stSpinner"] * { color:#0B1B33 !important; }
+
+/* Barre latérale blanche, comme l'Orivest d'origine */
+[data-testid="stSidebar"] { background:#FFFFFF !important; border-right:1px solid #E4E9F1; }
+[data-testid="stSidebar"] > div:first-child { background:#FFFFFF !important; }
+[data-testid="stSidebar"] * { color:#5A6A82; }
+[data-testid="stSidebarHeader"] { padding-bottom:0; }
+[data-testid="stSidebarUserContent"] { padding-top:0 !important; }
+[data-testid="stSidebar"] [data-testid="stPageLink"] a { padding:9px 14px; border-radius:9px; position:relative; }
+[data-testid="stSidebar"] [data-testid="stPageLink"] a:hover { background:#F7F9FC; }
+[data-testid="stSidebar"] [data-testid="stPageLink"] p { color:#5A6A82 !important; font-weight:600; font-size:13.5px; }
+[data-testid="stSidebar"] .st-key-nav_actif a { background:#EAF0FF !important; box-shadow: inset 3px 0 0 #2155E6; }
+[data-testid="stSidebar"] .st-key-nav_actif p { color:#0A2540 !important; }
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap:.15rem; }
+[data-testid="stSidebar"] [data-testid="stExpander"] details { background:#F7F9FC !important; border:1px solid #E4E9F1 !important; border-radius:12px; }
+[data-testid="stSidebar"] [data-testid="stExpander"] summary * { color:#0A2540 !important; font-weight:600; }
+[data-testid="stSidebar"] input { background:#FFFFFF !important; color:#0B1B33 !important; -webkit-text-fill-color:#0B1B33; }
+[data-testid="stSidebar"] [data-testid="stWidgetLabel"] * { color:#0B1B33 !important; }
+.ov-brand { display:flex; align-items:center; gap:12px; padding:2px 6px 18px; }
+.ov-brand .wm { font:600 17px var(--f-display); letter-spacing:.26em; color:#0A2540 !important; line-height:1; }
+.ov-brand small { display:block; font:700 9.5px var(--f-body); letter-spacing:.24em; color:#B08A4A !important; margin-top:6px; }
+.ov-navlbl { font-size:10px; font-weight:700; letter-spacing:.2em; text-transform:uppercase; color:#8794A8 !important; padding:6px 14px 0; margin-bottom:12px; }
+.ov-side { margin:18px 0 14px; border-radius:12px; padding:16px; background:#F7F9FC; border:1px solid #E4E9F1; }
+.ov-side .l { font-size:10px; font-weight:700; letter-spacing:.2em; text-transform:uppercase; color:#8794A8 !important; }
+.ov-side .v { font:600 18px/1.25 var(--f-display); color:#0A2540 !important; margin-top:6px; letter-spacing:-.01em; }
+.ov-side .s { font-size:12px; color:#5A6A82 !important; margin-top:6px; }
+
+/* En-tête de page */
+.ov-top { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-start; justify-content:space-between; margin-bottom:6px; }
+.ov-crumb { font-size:13px; color:#5A6A82; }
+.ov-crumb b { color:#0A2540; font-weight:700; }
+.ov-meta { color:#5A6A82; font-size:12px; margin-top:6px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+.ov-title { font:600 26px var(--f-display); color:#0A2540; letter-spacing:-.025em; margin:10px 0 2px; }
+.ov-lead, [data-testid="stMarkdownContainer"] p.ov-lead { color:#5A6A82 !important; font-size:14px !important; max-width:78ch; margin:2px 0 8px !important; line-height:1.5 !important; }
+
+/* Bandeau bleu nuit */
+.st-key-hero { padding:26px 28px 20px !important; border-radius:14px; color:#FFFFFF;
+  background:radial-gradient(700px 300px at 85% 0%,rgba(33,85,230,.45),transparent 65%),linear-gradient(135deg,#0A2540 0%,#0F2E55 55%,#13386A 100%);
+  box-shadow:0 18px 40px -22px rgba(10,37,64,.6); }
+.st-key-hero * { color:#FFFFFF; }
+.ov-eyebrow { font-size:11px; font-weight:700; letter-spacing:.2em; text-transform:uppercase; color:#A9B8D0 !important; }
+.ov-big { font:600 clamp(36px,5.4vw,54px)/1.05 var(--f-display); letter-spacing:-.035em; margin-top:8px; font-variant-numeric:tabular-nums; color:#FFFFFF !important; }
+.ov-hsub { color:#A9B8D0 !important; font-size:13px; margin-top:8px; max-width:62ch; line-height:1.5; }
+.ov-chips { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; }
+.ov-chip { display:inline-flex; align-items:center; gap:6px; padding:5px 11px; border-radius:999px; font-size:12.5px; font-weight:700; font-variant-numeric:tabular-nums; }
+.ov-chip.up { background:rgba(52,211,153,.16); color:#6EE7B7 !important; }
+.ov-chip.down { background:rgba(248,113,113,.18); color:#FCA5A5 !important; }
+.ov-chip.ghost { background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); color:#FFFFFF !important; }
+.ov-chip .t-up { color:#6EE7B7 !important; } .ov-chip .t-down { color:#FCA5A5 !important; }
+.ov-hright { display:flex; flex-direction:column; gap:12px; align-items:flex-end; }
+.ov-tag { display:inline-flex; gap:8px; align-items:center; padding:5px 12px; border-radius:999px; background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.18); font-size:12.5px; font-weight:700; }
+.ov-tag b { color:#E3C88F !important; }
+.ov-legend { display:flex; gap:16px; font-size:12px; color:#A9B8D0 !important; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
+.ov-legend span { color:#A9B8D0 !important; }
+.ov-legend i { display:inline-block; width:18px; height:3px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+.ov-hfoot { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin-top:4px; padding-top:16px; border-top:1px solid rgba(255,255,255,.12); }
+.ov-hfoot > div { padding:0 18px; border-left:1px solid rgba(255,255,255,.12); min-width:0; }
+.ov-hfoot > div:first-child { border-left:0; padding-left:0; }
+.ov-hfoot .k { font-size:11.5px; color:#A9B8D0 !important; font-weight:600; }
+.ov-hfoot .v { font:600 16px var(--f-display); margin-top:4px; overflow-wrap:anywhere; color:#FFFFFF !important; }
+
+/* Cartes */
+[class*="st-key-card"] { background:#FFFFFF; border:1px solid #E4E9F1; border-radius:14px; padding:20px 22px !important;
+  box-shadow:0 1px 2px rgba(11,27,51,.04),0 6px 20px -12px rgba(11,27,51,.10); }
+.ov-h3 { font:600 14px var(--f-display); color:#0A2540; letter-spacing:-.005em; display:flex; justify-content:space-between; gap:8px; align-items:baseline; margin-bottom:6px; }
+.ov-h3 small { font:500 12px var(--f-body); color:#5A6A82; }
+.ov-kpis { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:16px; margin:2px 0 4px; }
+.ov-kpi { background:#FFFFFF; border:1px solid #E4E9F1; border-radius:14px; padding:18px 18px 14px; min-width:0;
+  box-shadow:0 1px 2px rgba(11,27,51,.04),0 6px 20px -12px rgba(11,27,51,.10); }
+.ov-kpi .top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.ov-kpi .k { font-size:12px; font-weight:600; color:#5A6A82; }
+.ov-kpi .v { font:600 29px var(--f-display); letter-spacing:-.03em; margin:8px 0 2px; font-variant-numeric:tabular-nums; color:#0A2540; }
+.ov-kpi .c { font-size:12.5px; color:#5A6A82; font-variant-numeric:tabular-nums; }
+.ov-kpi .x { font-size:12px; color:#8794A8; margin-top:8px; line-height:1.4; }
+.ov-dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+.ov-dot.up { background:#0B8A4E; } .ov-dot.down { background:#B26A00; }
+.ov-note { padding:10px 12px; border-radius:10px; font-size:12.5px; line-height:1.5; border:1px solid transparent; margin:4px 0 8px; }
 .ov-note.info { background:#EAF0FF; color:#13386A; border-color:#CFDCFF; }
 .ov-note.warn { background:#FFF3DF; color:#6B4300; border-color:#F3DDB0; }
 .ov-note.neg { background:#FCEBE9; color:#8E1F16; border-color:#F4C9C4; }
 .ov-note.ok { background:#E5F5EC; color:#0A5C35; border-color:#BFE6CF; }
-.ov-card { background:#FFFFFF; border:1px solid #E4E9F1; border-radius:14px; padding:16px 18px; margin-bottom:14px; }
-.ov-pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:11.5px; font-weight:700; }
-.ov-pill.rec { background:#EAF0FF; color:#1A44B8; }
-.ov-pill.dom { background:#FCEBE9; color:#8E1F16; }
-.ov-pill.ok { background:#E5F5EC; color:#0A5C35; }
-.ov-pill.no { background:#EEF2F8; color:#5A6A82; }
-.ov-table { width:100%; border-collapse:collapse; font-size:13.5px; }
-.ov-table th { text-align:left; font-size:11.5px; text-transform:uppercase; letter-spacing:.06em; color:#8794A8; font-weight:700; padding:8px 10px; border-bottom:1px solid #E4E9F1; }
-.ov-table td { padding:9px 10px; border-bottom:1px solid #EEF2F8; color:#0B1B33; font-variant-numeric: tabular-nums; vertical-align: top; }
-.ov-table tr.rec td { background:#F4F7FF; }
-.ov-table td.n, .ov-table th.n { text-align:right; }
+.ov-small, [data-testid="stMarkdownContainer"] p.ov-small, [data-testid="stMarkdownContainer"] ul.ov-small li { font-size:12.5px !important; color:#5A6A82 !important; line-height:1.5 !important; }
+.ov-mini { font-size:11.5px; color:#8794A8; }
+.ov-kv { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px 14px; font-size:13px; }
+.ov-kv span { color:#5A6A82; } .ov-kv b { color:#0A2540; font-variant-numeric:tabular-nums; text-align:right; }
+.ov-prof { font:600 21px/1.25 var(--f-display); color:#0A2540; letter-spacing:-.02em; margin:2px 0 12px; }
+.ov-fig { font:600 26px var(--f-display); letter-spacing:-.02em; color:#0A2540; font-variant-numeric:tabular-nums; }
+.ov-lg { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 0 3px; font-size:13px; }
+.ov-lg .nm { display:flex; align-items:center; gap:9px; min-width:0; color:#0B1B33; }
+.ov-lg i { width:10px; height:10px; border-radius:3px; display:inline-block; flex:none; }
+.ov-lg b { color:#0A2540; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.ov-bar { height:4px; border-radius:3px; background:#EEF2F8; overflow:hidden; } .ov-bar span { display:block; height:100%; border-radius:3px; }
+.ov-legend2 { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:12px; color:#5A6A82; margin-top:4px; }
+.ov-legend2 span { display:inline-flex; align-items:center; gap:7px; }
+.ov-legend2 i { display:inline-block; width:10px; height:10px; border-radius:50%; }
+.ov-legend2 i.sq { border-radius:2px; } .ov-legend2 i.ln { width:18px; height:3px; border-radius:2px; }
+.ov-legend2 i.dash { width:18px; height:0; border-top:2px dashed #8794A8; border-radius:0; }
+.ov-why { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; }
+.ov-whyc { background:#F7F9FC; border:1px solid #E4E9F1; border-radius:14px; padding:16px 18px; min-width:0; }
+.ov-tk { display:inline-block; font-size:11px; font-weight:800; letter-spacing:.04em; padding:3px 8px; border-radius:6px; background:#EAF0FF; color:#1A44B8; }
+.ov-foot { font-size:12px; color:#8794A8; margin-top:14px; line-height:1.5; }
+
+/* Tableaux */
 .ov-scroll { overflow-x:auto; }
-.ov-formula { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:12.5px; background:#F7F9FC; border:1px solid #E4E9F1; border-radius:8px; padding:8px 10px; color:#0A2540; overflow-x:auto; white-space:nowrap; }
+.ov-table { width:100%; border-collapse:collapse; font-size:13px; background:#FFFFFF; border:none !important; }
+.ov-table th { text-align:left; font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:#8794A8 !important;
+  padding:9px 10px; border:none !important; border-bottom:1px solid #E4E9F1 !important; white-space:nowrap; background:#F7F9FC !important; }
+.ov-table td { padding:11px 10px; border:none !important; border-bottom:1px solid #E4E9F1 !important; color:#0B1B33 !important;
+  font-variant-numeric:tabular-nums; vertical-align:middle; background:#FFFFFF; }
+.ov-table tr:last-child td { border-bottom:0 !important; }
+.ov-table tr.rec td { background:#EAF0FF; }
+.ov-table tr.rec td:first-child { box-shadow:inset 3px 0 0 #2155E6; }
+.ov-table td.n, .ov-table th.n { text-align:right; }
+.ov-table td b { color:#0A2540; }
+.ov-pill { display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:999px; background:#EEF2F8; color:#0A2540 !important; white-space:nowrap; }
+.ov-pill.pos { background:#E5F5EC; color:#0B8A4E !important; }
+.ov-pill.neg { background:#FCEBE9; color:#D2382C !important; }
+.ov-pill.calm { background:#EAF0FF; color:#1A44B8 !important; }
+.ov-wbar { display:flex; height:8px; border-radius:5px; overflow:hidden; background:#EEF2F8; min-width:84px; }
+.st-key-card_strat .ov-table th { white-space:normal; font-size:10.5px; }
+.st-key-card_strat .ov-table td { padding:10px 8px; }
+.ov-cell b { color:#0A2540; } .ov-cell .ov-pill { margin-left:6px; vertical-align:1px; }
+.ov-wbar span { display:block; height:100%; }
+.ov-pillsrc { display:inline-flex; font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:999px; background:#E5F5EC; color:#0B8A4E !important; }
+.ov-pillsrc.warn { background:#FFF3DF; color:#B26A00 !important; }
+
+@media (max-width:1180px) { .ov-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (max-width:800px) { .ov-kpis { grid-template-columns:minmax(0,1fr); } .ov-hfoot { grid-template-columns:repeat(2,minmax(0,1fr)); row-gap:12px; }
+  .ov-hfoot > div:nth-child(3) { border-left:0; padding-left:0; } .ov-hright { align-items:flex-start; } }
 footer { visibility:hidden; }
 </style>
 """
@@ -77,75 +201,126 @@ def pct(x, d=1, signe=False):
     if x is None or x != x:
         return "–"
     s = f"{x * 100:+.{d}f}" if signe else f"{x * 100:.{d}f}"
-    return s.replace(".", ",") + NBSP + "%"
+    return s.replace(".", ",").replace("-", "−") + NBSP + "%"
 
 
-def num(x, d=2):
+def num(x, d=2, signe=False):
     if x is None or x != x:
         return "–"
-    return f"{x:.{d}f}".replace(".", ",")
+    s = f"{x:+.{d}f}" if signe else f"{x:.{d}f}"
+    return s.replace(".", ",").replace("-", "−")
 
 
 def eur(x, d=0):
     if x is None or x != x:
         return "–"
-    s = f"{x:,.{d}f}".replace(",", NBSP).replace(".", ",")
+    s = f"{x:,.{d}f}".replace(",", NBSP).replace(".", ",").replace("-", "−")
     return s + NBSP + "€"
 
 
-def kpis(items):
-    """items : liste de (libellé, valeur, explication, accent)."""
-    cartes = []
-    for it in items:
-        l, v, x = it[0], it[1], it[2] if len(it) > 2 else ""
-        acc = " accent" if len(it) > 3 and it[3] else ""
-        cartes.append(f'<div class="ov-kpi{acc}"><div class="l">{e(l)}</div><div class="v">{e(v)}</div>'
-                      f'<div class="x">{e(x)}</div></div>')
-    return '<div class="ov-kpis">' + "".join(cartes) + "</div>"
+def html_brut(v):
+    return isinstance(v, str) and v.startswith('<span class="ov-')
+
+
+def table(entetes, lignes, num_cols=(), classes_lignes=None, gras_premiere=False):
+    """Tableau HTML ; les cellules sont échappées, sauf les petits éléments Orivest (pastilles, barres)."""
+    def cell(v, i):
+        if v is None:
+            return ""
+        if html_brut(v):
+            return v
+        t = e(v)
+        return f"<b>{t}</b>" if gras_premiere and i == 0 else t
+    th = "".join(f'<th class="{"n" if i in num_cols else ""}">{e(h)}</th>' for i, h in enumerate(entetes))
+    trs = []
+    for k, ligne in enumerate(lignes):
+        cl = (classes_lignes or {}).get(k, "")
+        tds = "".join(f'<td class="{"n" if i in num_cols else ""}">{cell(v, i)}</td>' for i, v in enumerate(ligne))
+        trs.append(f'<tr class="{cl}">{tds}</tr>')
+    return (f'<div class="ov-scroll"><table class="ov-table"><thead><tr>{th}</tr></thead>'
+            f'<tbody>{"".join(trs)}</tbody></table></div>')
+
+
+def pill(texte, genre=""):
+    return f'<span class="ov-pill {genre}">{e(texte)}</span>'
+
+
+def wbar(poids, couleurs):
+    parts = "".join(f'<span style="width:{max(w, 0) * 100:.2f}%;background:{c}"></span>' for w, c in zip(poids, couleurs))
+    return f'<span class="ov-wbar">{parts}</span>'
 
 
 def note(texte, genre="info"):
     return f'<div class="ov-note {genre}">{e(texte)}</div>'
 
 
-def table(entetes, lignes, num_cols=(), classes_lignes=None):
-    """Petit tableau HTML ; les cellules sont échappées sauf si elles commencent par '<span class=\"ov-pill'."""
-    def cell(v):
-        v = "" if v is None else str(v)
-        return v if v.startswith('<span class="ov-pill') else e(v)
-    th = "".join(f'<th class="{"n" if i in num_cols else ""}">{e(h)}</th>' for i, h in enumerate(entetes))
-    trs = []
-    for k, ligne in enumerate(lignes):
-        cl = (classes_lignes or {}).get(k, "")
-        tds = "".join(f'<td class="{"n" if i in num_cols else ""}">{cell(v)}</td>' for i, v in enumerate(ligne))
-        trs.append(f'<tr class="{cl}">{tds}</tr>')
-    return f'<div class="ov-scroll"><table class="ov-table"><thead><tr>{th}</tr></thead><tbody>{"".join(trs)}</tbody></table></div>'
+def h3(titre, petit=""):
+    return f'<div class="ov-h3"><span>{e(titre)}</span><small>{e(petit)}</small></div>'
 
 
-def pill(texte, genre):
-    return f'<span class="ov-pill {genre}">{e(texte)}</span>'
+def kpis(items):
+    """items : dicts {k, v, c, x, bon} comme dans l'Orivest d'origine."""
+    cartes = []
+    for it in items:
+        dot = "" if it.get("bon") is None else f'<span class="ov-dot {"up" if it["bon"] else "down"}"></span>'
+        cartes.append(f'<div class="ov-kpi"><div class="top"><span class="k">{e(it["k"])}</span>{dot}</div>'
+                      f'<div class="v">{e(it["v"])}</div><div class="c">{e(it.get("c", ""))}</div>'
+                      f'<div class="x">{e(it.get("x", ""))}</div></div>')
+    style = f' style="grid-template-columns:repeat({len(cartes)},minmax(0,1fr))"' if len(cartes) < 5 else ""
+    return f'<div class="ov-kpis"{style}>' + "".join(cartes) + "</div>"
 
 
-def entete(surtitre, titre, chapeau=None):
-    import streamlit as st
-    st.markdown(f'<div class="ov-eyebrow">{e(surtitre)}</div>', unsafe_allow_html=True)
-    st.title(titre)
-    if chapeau:
-        st.markdown(f'<p class="ov-lead">{e(chapeau)}</p>', unsafe_allow_html=True)
+def kv(paires):
+    return '<div class="ov-kv">' + "".join(f"<span>{e(a)}</span><b>{e(b)}</b>" for a, b in paires) + "</div>"
 
 
-def figure(fig, hauteur=420):
+# ---------- Graphiques (style de l'Orivest d'origine) ----------
+
+MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+
+
+def ticks_mois(index, nombre=7):
+    idx = pd.DatetimeIndex(index)
+    premiers = idx.to_series().groupby([idx.year, idx.month]).first().values
+    pas = max(1, math.ceil(len(premiers) / nombre))
+    vals = list(premiers[::pas])
+    return vals, [f"{MOIS[pd.Timestamp(v).month - 1]} {pd.Timestamp(v).year % 100:02d}" for v in vals]
+
+
+def ticks_euros(vmin, vmax, nombre=6):
+    brut = (vmax - vmin) / nombre
+    p = 10 ** math.floor(math.log10(brut)) if brut > 0 else 1
+    pas = next(m * p for m in (1, 2, 2.5, 5, 10) if m * p >= brut)
+    debut = math.floor(vmin / pas) * pas
+    vals = [debut + i * pas for i in range(int((vmax - debut) / pas) + 2)]
+    return vals, [(f"{v / 1000:.0f}".replace(".", ",") + NBSP + "k" + NBSP + "€") if v >= 1000 else eur(v) for v in vals]
+
+
+def style_clair(fig, hauteur):
     fig.update_layout(
-        template="simple_white", height=hauteur, margin=dict(l=10, r=10, t=30, b=10),
-        font=dict(family="Manrope, system-ui, sans-serif", size=12.5, color=C["texte"]),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#FFFFFF",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, bgcolor="rgba(0,0,0,0)"),
-        separators=", ",
+        template="none", height=hauteur, margin=dict(l=64, r=18, t=14, b=52), showlegend=False,
+        font=dict(family="Manrope, system-ui, sans-serif", size=12, color=C["gris"]),
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", separators=", ",
+        hoverlabel=dict(bgcolor=C["navy"], bordercolor=C["navy"], font=dict(color="#FFFFFF", family="Manrope")),
     )
-    fig.update_xaxes(gridcolor="#EEF2F8", showgrid=True, linecolor=C["ligne"], zeroline=False)
-    fig.update_yaxes(gridcolor="#EEF2F8", showgrid=True, linecolor=C["ligne"], zeroline=False)
+    fig.update_xaxes(showgrid=False, zeroline=False, showline=False, ticks="", tickfont=dict(color=C["gris"]),
+                     automargin=True, title_standoff=12)
+    fig.update_yaxes(gridcolor=C["ligne"], zeroline=False, showline=False, ticks="", tickfont=dict(color=C["gris"]),
+                     automargin=True, title_standoff=10)
     return fig
 
 
-def go_figure():
-    return go.Figure()
+def style_bandeau(fig, hauteur):
+    fig.update_layout(
+        template="none", height=hauteur, margin=dict(l=6, r=70, t=8, b=30), showlegend=False,
+        font=dict(family="Manrope, system-ui, sans-serif", size=12, color="#A9B8D0"),
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", separators=", ", hovermode="x unified",
+        hoverlabel=dict(bgcolor="#FFFFFF", bordercolor="#FFFFFF", font=dict(color=C["navy"], family="Manrope")),
+    )
+    fig.update_xaxes(showgrid=False, zeroline=False, showline=False, ticks="", tickfont=dict(color="#A9B8D0"))
+    fig.update_yaxes(gridcolor="rgba(255,255,255,.09)", zeroline=False, showline=False, ticks="", side="right",
+                     tickfont=dict(color="#A9B8D0"))
+    return fig
+
+
+CONFIG = {"displayModeBar": False, "responsive": True}

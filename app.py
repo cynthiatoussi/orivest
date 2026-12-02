@@ -1,4 +1,5 @@
 """Orivest : application Streamlit de construction de portefeuille (projet de gestion de portefeuille)."""
+import math
 import os
 from datetime import date, timedelta
 
@@ -79,7 +80,10 @@ def champ(widget, libelle, cle, **kw):
         ss[wcle] = ss[cle]
 
     def _copie():
-        ss[cle] = ss[wcle]
+        if ss[wcle] is None:  # bouton désélectionné : on garde le choix précédent
+            ss[wcle] = ss[cle]
+        else:
+            ss[cle] = ss[wcle]
 
     return widget(libelle, key=wcle, on_change=_copie, **kw)
 
@@ -123,6 +127,7 @@ def etat():
         "b": b, "prix": prix, "R": R, "stats": stats, "combi": combi, "infos": infos, "choix": choix, "cols": cols, "Rf": Rf,
         "indice_cle": cle, "indice": ind, "raison_indice": raison, "remplacement": remplacement,
         "strategies": strat, "choisie": choisie, "rend_indice": rend_indice, "rf": rf, "plafond": plafond,
+        "d0": prix.index[0], "d1": prix.index[-1],
     }
 
 
@@ -134,30 +139,208 @@ def besoin_analyse():
     st.markdown(ui.note("Commencez par saisir vos ISIN et lancer l'analyse.", "info"), unsafe_allow_html=True)
     st.page_link(P_SAISIE, label="Aller à la saisie")
 
+COURT = {"sharpe": "Sharpe max", "tp": "Risque min., bat l'indice", "equi": "Équipondérée"}
 
-# ---------------- Écran 1 : Saisie ----------------
+
+def code(sym):
+    return sym.split(".")[0]
+
+
+def md(h):
+    st.markdown(h, unsafe_allow_html=True)
+
+
+def entete(page, titre=None, chapeau=None):
+    """Fil d'Ariane, période et source, comme l'en-tête de l'Orivest d'origine."""
+    b = ss.get("brut")
+    meta = ""
+    if b and len(b["acceptees"]) >= 2:
+        s_ = etat()
+        n = len(s_["prix"]) if s_ else 0
+        ref = INDICES[s_["indice_cle"]]["nom"] if s_ else "–"
+        src = ('<span class="ov-pillsrc warn">Données de démonstration</span>' if DEMO
+               else '<span class="ov-pillsrc">Cours réels Yahoo Finance</span>')
+        d0, d1 = (s_["d0"], s_["d1"]) if s_ else (b["debut"], b["fin"])
+        meta = (f'<div class="ov-meta"><span>Cours du {d0:%d/%m/%Y} au {d1:%d/%m/%Y} · {n} séances · '
+                f'référence {ui.e(ref)}</span>{src}</div>')
+    md(f'<div class="ov-top"><div><div class="ov-crumb">Orivest / <b>{ui.e(page)}</b></div>{meta}</div></div>')
+    if titre:
+        md(f'<div class="ov-title">{ui.e(titre)}</div>' + (f'<p class="ov-lead">{ui.e(chapeau)}</p>' if chapeau else ""))
+
+
+def couleurs(cols):
+    return {c: ui.SERIES[i % len(ui.SERIES)] for i, c in enumerate(cols)}
+
+
+def afficher_alertes(s):
+    b = s["b"]
+    for genre, msg in calculs.alertes(s["choisie"], b["perte"], b["horizon"],
+                                      sum(1 for l in b["lignes"] if l["Statut"] != "Acceptée"),
+                                      s["combi"] if s["choix"] == "vos" else None,
+                                      {k: v["nom"] for k, v in s["infos"].items()}):
+        md(ui.note(msg, genre))
+
+
+# ---------------- Graphiques ----------------
+
+def fig_bandeau(s):
+    x, m = s["choisie"], s["b"]["montant"]
+    fi = x.get("indice")
+    fig = go.Figure()
+    if fi:
+        b100 = fi["base100"]
+        pv, iv, idx = b100["p"] * m / 100, b100["i"] * m / 100, b100.index
+    else:
+        pv, iv, idx = x["valeur"] * m, None, x["valeur"].index
+    bas = min(pv.min(), iv.min() if iv is not None else pv.min()) * 0.96
+    haut = max(pv.max(), iv.max() if iv is not None else pv.max()) * 1.03
+    fig.add_trace(go.Scatter(x=idx, y=[bas] * len(idx), mode="lines", line=dict(width=0), hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=idx, y=pv, mode="lines", name="Portefeuille", line=dict(color="#8DB6FF", width=2.4),
+                             fill="tonexty", fillcolor="rgba(141,182,255,.16)",
+                             hovertemplate="Portefeuille : %{y:,.0f} €<extra></extra>"))
+    if iv is not None:
+        nomi = INDICES[s["indice_cle"]]["nom"]
+        fig.add_trace(go.Scatter(x=idx, y=iv, mode="lines", name=nomi,
+                                 line=dict(color="rgba(255,255,255,.55)", width=1.5, dash="dash"),
+                                 hovertemplate=nomi + " : %{y:,.0f} €<extra></extra>"))
+    ui.style_bandeau(fig, 300)
+    tv, tt = ui.ticks_mois(idx)
+    yv, yt = ui.ticks_euros(bas, haut)
+    fig.update_xaxes(tickvals=tv, ticktext=tt, hoverformat="%d/%m/%Y")
+    fig.update_yaxes(tickvals=yv, ticktext=yt, range=[bas, haut])
+    return fig
+
+
+def fig_donut(s, coul):
+    x, m = s["choisie"], s["b"]["montant"]
+    poids = [(a, w) for a, w in x["poids"].items()]
+    fig = go.Figure(go.Pie(labels=[nom(a, s["infos"]) for a, _ in poids], values=[w for _, w in poids], hole=0.74,
+                           sort=False, direction="clockwise", textinfo="none",
+                           marker=dict(colors=[coul[a] for a, _ in poids], line=dict(color="#FFFFFF", width=4)),
+                           hovertemplate="%{label} : %{percent}<extra></extra>"))
+    n = sum(1 for _, w in poids if w >= 0.0005)
+    fig.add_annotation(text=f"<b>{ui.eur(m)}</b>", x=0.5, y=0.54, showarrow=False,
+                       font=dict(family="Sora, system-ui", size=20, color=ui.C["navy"]))
+    fig.add_annotation(text=f"répartis sur {n} actions", x=0.5, y=0.42, showarrow=False,
+                       font=dict(size=12, color=ui.C["gris"]))
+    ui.style_clair(fig, 230)
+    fig.update_layout(margin=dict(l=0, r=0, t=0, b=0))
+    return fig
+
+
+def fig_rr(s, hauteur=380):
+    Rf, infos, rf = s["Rf"], s["infos"], s["rf"]
+    mu, S = (Rf.mean() * calculs.JOURS).values, (Rf.cov() * calculs.JOURS).values
+    fr = calculs.frontiere(mu, S, s["plafond"], 30)
+    st_ = s["stats"]
+    fig = go.Figure()
+    rec = next(x for x in s["strategies"] if x["cle"] == "sharpe")
+    xmax = max(list(st_["Volatilité"]) + list(fr["Volatilité"])) * 1.1
+    pente = (rec["rendement"] - rf) / rec["volatilite"]
+    fig.add_trace(go.Scatter(x=[0, xmax], y=[rf, rf + pente * xmax], mode="lines", hoverinfo="skip",
+                             line=dict(color=ui.C["pale"], width=1.2, dash="dash")))
+    fig.add_trace(go.Scatter(x=fr["Volatilité"], y=fr["Rendement"], mode="lines", line=dict(color=ui.C["navy"], width=2.4),
+                             hovertemplate="Frontière<br>Risque %{x:.1%} · Rendement %{y:.1%}<extra></extra>"))
+    autres = [c for c in st_.index if c not in Rf.columns]
+    if autres:
+        sa = st_.loc[autres]
+        fig.add_trace(go.Scatter(x=sa["Volatilité"], y=sa["Rendement annualisé"], mode="markers+text",
+                                 text=[code(c) for c in autres], textposition="middle right",
+                                 textfont=dict(size=11, color=ui.C["pale"]),
+                                 marker=dict(size=9, color="#C9D1DE"),
+                                 customdata=[infos[c]["nom"] for c in autres],
+                                 hovertemplate="%{customdata}<br>Risque %{x:.1%} · Rendement %{y:.1%}<extra></extra>"))
+    sr = st_.loc[list(Rf.columns)]
+    fig.add_trace(go.Scatter(x=sr["Volatilité"], y=sr["Rendement annualisé"], mode="markers+text",
+                             text=[code(c) for c in Rf.columns], textposition="middle right",
+                             textfont=dict(size=11, color=ui.C["navy"]), marker=dict(size=11, color=ui.C["accent"]),
+                             customdata=[infos[c]["nom"] for c in Rf.columns],
+                             hovertemplate="%{customdata}<br>Risque %{x:.1%} · Rendement %{y:.1%}<extra></extra>"))
+    fi = s["choisie"].get("indice")
+    if fi:
+        nomi = INDICES[s["indice_cle"]]["nom"]
+        fig.add_trace(go.Scatter(x=[fi["volatilite_indice"]], y=[fi["rendement_indice"]], mode="markers+text",
+                                 text=[nomi], textposition="middle right", textfont=dict(size=11, color=ui.C["gris"]),
+                                 marker=dict(size=10, symbol="square", color=ui.C["indice"]),
+                                 hovertemplate=nomi + "<br>Risque %{x:.1%} · Rendement %{y:.1%}<extra></extra>"))
+    formes = {"sharpe": (ui.C["navy"], 13), "tp": (ui.C["teal"], 11), "equi": (ui.C["indice"], 10)}
+    for x in s["strategies"]:
+        if x["possible"] and not x.get("identique"):
+            c, t = formes[x["cle"]]
+            fig.add_trace(go.Scatter(x=[x["volatilite"]], y=[x["rendement"]], mode="markers",
+                                     marker=dict(symbol="diamond", size=t, color=c, line=dict(color="#FFFFFF", width=1.5)),
+                                     hovertemplate=ui.e(x["nom"]) + "<br>Risque %{x:.1%} · Rendement %{y:.1%}<extra></extra>"))
+    fig.add_annotation(x=rec["volatilite"], y=rec["rendement"], text="<b>Recommandé</b>", showarrow=False, yshift=16,
+                       font=dict(size=11, color=ui.C["navy"]))
+    ys = list(st_["Rendement annualisé"]) + list(fr["Rendement"]) + ([fi["rendement_indice"]] if fi else [])
+    ui.style_clair(fig, hauteur)
+    fig.update_yaxes(range=[min(0, min(ys)) - 0.04, max(ys) * 1.25 + 0.02])
+    fig.update_xaxes(range=[-0.004, xmax], tickformat=".0%", title=dict(text="Risque (volatilité annualisée)", font=dict(size=12)))
+    fig.update_yaxes(tickformat=".0%", title=dict(text="Rendement annualisé", font=dict(size=12)))
+    return fig
+
+
+def legende_rr(s):
+    nomi = INDICES[s["indice_cle"]]["nom"] if s["choisie"].get("indice") else "Indice"
+    items = [f'<span><i style="background:{ui.C["accent"]}"></i>Actions retenues</span>']
+    if len(s["Rf"].columns) < len(s["R"].columns):
+        items.append('<span><i style="background:#C9D1DE"></i>Actions écartées</span>')
+    items.append(f'<span><i class="sq" style="background:{ui.C["indice"]}"></i>{ui.e(nomi)}</span>')
+    for x in s["strategies"]:
+        if x["possible"] and not x.get("identique"):
+            c = {"sharpe": ui.C["navy"], "tp": ui.C["teal"], "equi": ui.C["indice"]}[x["cle"]]
+            items.append(f'<span><i class="sq" style="background:{c};transform:rotate(45deg);width:9px;height:9px"></i>'
+                         f'{ui.e(x["nom"])}</span>')
+    items.append(f'<span><i class="ln" style="background:{ui.C["navy"]}"></i>Frontière efficiente</span>')
+    items.append('<span><i class="dash"></i>Droite depuis le taux sans risque</span>')
+    return '<div class="ov-legend2">' + "".join(items) + "</div>"
+
+
+def fig_var(rp, var):
+    pas = 0.0025
+    lo, hi = math.floor(rp.min() / pas) * pas, math.ceil(rp.max() / pas) * pas
+    bords = np.arange(lo, hi + pas / 2, pas)
+    nb, _ = np.histogram(rp, bins=bords)
+    milieux = (bords[:-1] + bords[1:]) / 2
+    coul = ["#D2382C" if m + pas / 2 <= -var + 1e-12 else ("#E8A39C" if m - pas / 2 < -var else "#9DB4E8") for m in milieux]
+    fig = go.Figure(go.Bar(x=milieux, y=nb, width=pas * 0.98, marker=dict(color=coul, line=dict(width=0)),
+                           customdata=np.stack([bords[:-1], bords[1:]], axis=1),
+                           hovertemplate="De %{customdata[0]:.2%} à %{customdata[1]:.2%} : %{y} jours<extra></extra>"))
+    fig.add_shape(type="line", x0=-var, x1=-var, y0=0, y1=1, yref="paper", line=dict(color=ui.C["navy"], width=1.5, dash="dash"))
+    fig.add_annotation(x=-var, y=1, yref="paper", text=f"<b>VaR 95 % : {ui.pct(-var, 2)}</b>", showarrow=False,
+                       xanchor="right", xshift=-6, font=dict(size=11, color=ui.C["navy"]))
+    ui.style_clair(fig, 290)
+    fig.update_layout(bargap=0)
+    fig.update_xaxes(tickformat=".0%", title=dict(text="Rendement du jour", font=dict(size=12)))
+    fig.update_yaxes(title=dict(text="Nombre de jours", font=dict(size=12)))
+    return fig
+
+
+# ---------------- Écran : Saisie ----------------
 
 def page_saisie():
-    ui.entete("Étape 1", "Construisons votre portefeuille",
-              "Saisissez les ISIN des actions qui vous intéressent. Orivest vérifie chacune, récupère trois ans de "
-              "cours sur Yahoo Finance, puis vous propose le portefeuille le moins risqué pour un rendement élevé.")
+    entete("Saisie", "Construisons votre portefeuille",
+           "Saisissez les ISIN des actions qui vous intéressent. Orivest vérifie chacune, récupère trois ans de cours "
+           "sur Yahoo Finance, puis vous propose le portefeuille le moins risqué pour un rendement élevé.")
     if DEMO:
-        st.markdown(ui.note("Mode démonstration : les cours viennent d'un fichier Yahoo Finance enregistré "
-                            "(10 actions françaises), et non de Yahoo en direct.", "warn"), unsafe_allow_html=True)
+        md(ui.note("Mode démonstration : les cours viennent d'un fichier Yahoo Finance enregistré "
+                   "(10 actions françaises), et non de Yahoo en direct.", "warn"))
 
     def _exemple():
         ss.isin_txt = ss.w_isin_txt = EXEMPLE
 
-    gauche, droite = st.columns([1.15, 1], gap="large")
-    with gauche:
-        champ(st.text_area, "ISIN, un par ligne (de 2 à 10)", "isin_txt", height=190,
-              placeholder="FR0010208488\nFR0000120628\nUS0378331005")
-        st.button("Remplir avec un exemple", on_click=_exemple)
-    with droite:
-        montant = champ(st.number_input, "Montant à investir (€)", "montant", min_value=1000, step=1000)
-        perte = champ(st.number_input, "Perte maximale acceptable par jour (€)", "perte", min_value=0, step=100)
-        horizon = champ(st.number_input, "Horizon de placement (années)", "horizon", min_value=1, max_value=40)
-    if st.button("Analyser", type="primary"):
+    with st.container(key="card_saisie"):
+        gauche, droite = st.columns([1.15, 1], gap="large")
+        with gauche:
+            champ(st.text_area, "ISIN, un par ligne (de 2 à 10)", "isin_txt", height=196,
+                  placeholder="FR0010208488\nFR0000120628\nUS0378331005")
+            st.button("Remplir avec un exemple", on_click=_exemple)
+        with droite:
+            montant = champ(st.number_input, "Montant à investir (€)", "montant", min_value=1000, step=1000)
+            perte = champ(st.number_input, "Perte maximale acceptable par jour (€)", "perte", min_value=0, step=100)
+            horizon = champ(st.number_input, "Horizon de placement (années)", "horizon", min_value=1, max_value=40)
+        lancer = st.button("Analyser", type="primary")
+    if lancer:
         ss.isin_txt = ss.w_isin_txt
         debut = FIN - timedelta(days=round(365.25 * ss.annees))
         with st.spinner("Vérification des ISIN et récupération des cours sur Yahoo Finance..."):
@@ -169,79 +352,268 @@ def page_saisie():
                            "montant": float(montant), "perte": float(perte), "horizon": int(horizon),
                            "debut": debut, "fin": FIN}
                 ss.ensemble = None
-                ss.strategie = "sharpe"
+                ss.strategie = ss.w_strategie = "sharpe"
+                if len(acceptees) >= 2 and len(acceptees) == len(lignes):
+                    st.switch_page(P_SYNTHESE)
             except donnees.YahooInjoignable:
-                st.markdown(ui.note("Yahoo Finance ne répond pas pour le moment. Réessayez dans quelques minutes.",
-                                    "neg"), unsafe_allow_html=True)
+                md(ui.note("Yahoo Finance ne répond pas pour le moment. Réessayez dans quelques minutes.", "neg"))
     b = ss.get("brut")
     if not b:
         return
-    st.subheader("Contrôle des ISIN")
-    lignes = []
-    for l in b["lignes"]:
-        statut = ui.pill("Acceptée", "ok") if l["Statut"] == "Acceptée" else ui.pill("Refusé", "dom")
-        lignes.append([l["ISIN"], l["Action"], l["Place"], statut, l["Raison"]])
-    st.markdown(ui.table(["ISIN", "Action", "Place de cotation", "Statut", "Raison"], lignes), unsafe_allow_html=True)
-    n = len(b["acceptees"])
-    if n >= 2:
-        st.markdown(ui.note(f"{n} actions acceptées, cours du {b['debut']:%d/%m/%Y} au {b['fin']:%d/%m/%Y}, "
-                            "convertis en euros.", "ok"), unsafe_allow_html=True)
-        c1, c2 = st.columns(2)
-        c1.page_link(P_ACTIONS, label="Voir vos actions")
-        c2.page_link(P_PROPOSITION, label="Voir notre proposition")
-    elif b["lignes"]:
-        st.markdown(ui.note("Il faut au moins 2 actions acceptées pour construire un portefeuille.", "neg"),
-                    unsafe_allow_html=True)
+    with st.container(key="card_controle"):
+        md(ui.h3("Contrôle des ISIN", "6 contrôles par ISIN"))
+        lignes = [[l["ISIN"], l["Action"], l["Place"],
+                   ui.pill("Acceptée", "pos") if l["Statut"] == "Acceptée" else ui.pill("Refusé", "neg"), l["Raison"]]
+                  for l in b["lignes"]]
+        md(ui.table(["ISIN", "Action", "Place de cotation", "Statut", "Raison"], lignes))
+        n = len(b["acceptees"])
+        if n >= 2:
+            md(ui.note(f"{n} actions acceptées, cours du {b['debut']:%d/%m/%Y} au {b['fin']:%d/%m/%Y}, convertis en euros.", "ok"))
+            st.page_link(P_SYNTHESE, label="Voir la synthèse")
+        elif b["lignes"]:
+            md(ui.note("Il faut au moins 2 actions acceptées pour construire un portefeuille.", "neg"))
 
 
-# ---------------- Écran 2 : Vos actions ----------------
+# ---------------- Écran : Synthèse ----------------
+
+def page_synthese():
+    s = etat()
+    entete("Synthèse")
+    if s is None:
+        return besoin_analyse()
+    x, b, infos = s["choisie"], s["b"], s["infos"]
+    m, fi = b["montant"], s["choisie"].get("indice")
+    nomi = INDICES[s["indice_cle"]]["nom"]
+    coul = couleurs(list(x["poids"]))
+    afficher_alertes(s)
+
+    # Bandeau
+    perf = x["valeur"].iloc[-1] - 1
+    perf_i = fi["perf_indice"] if fi else None
+    with st.container(key="hero"):
+        g, d = st.columns([1.7, 1])
+        with g:
+            sur = ("Portefeuille recommandé · le moins de risque pour un rendement élevé" if x["cle"] == "sharpe"
+                   else f"Stratégie affichée · {x['nom']}")
+            sous = (f"Valeur atteinte au {s['d1']:%d/%m/%Y} par {ui.eur(m)} placés le {s['d0']:%d/%m/%Y}, avec la "
+                    f"répartition {'recommandée' if x['cle'] == 'sharpe' else 'affichée'}.")
+            if fi:
+                sous += f" Le même montant placé sur le {nomi} vaudrait {ui.eur(m * (1 + perf_i))}."
+            puces = f'<span class="ov-chip {"up" if perf >= 0 else "down"}">{ui.pct(perf, 1, True)} en {ss.annees} ans</span>'
+            if fi:
+                dpt = (perf - perf_i) * 100
+                puces += (f'<span class="ov-chip ghost"><span class="{"t-up" if dpt >= 0 else "t-down"}">'
+                          f'{ui.num(dpt, 1, True)} pts</span>&nbsp;vs {ui.e(nomi)}</span>')
+            md(f'<div class="ov-eyebrow">{ui.e(sur)}</div><div class="ov-big">{ui.eur(m * (1 + perf))}</div>'
+               f'<div class="ov-hsub">{ui.e(sous)}</div><div class="ov-chips">{puces}</div>')
+        with d:
+            leg = '<span><i style="background:#8DB6FF"></i>Portefeuille</span>'
+            if fi:
+                leg += f'<span><i style="background:rgba(255,255,255,.55)"></i>{ui.e(nomi)} (même montant)</span>'
+            md(f'<div class="ov-hright"><span class="ov-tag">Stratégie : <b>{ui.e(COURT[x["cle"]])}</b></span>'
+               f'<div class="ov-legend">{leg}</div></div>')
+        st.plotly_chart(fig_bandeau(s), width="stretch", theme=None, config=ui.CONFIG)
+        actions = " · ".join(code(a) for a, w in x["poids"].items() if w >= 0.0005)
+        md('<div class="ov-hfoot">' + "".join(f'<div><div class="k">{k}</div><div class="v">{ui.e(v)}</div></div>' for k, v in [
+            ("Montant placé", ui.eur(m)), ("Rendement annualisé", ui.pct(x["rendement"])),
+            ("Actions", actions), ("Plafond par action", f"{ss.plafond} %")]) + "</div>")
+
+    # Indicateurs clés
+    md(ui.kpis([
+        {"k": "Rendement annualisé", "v": ui.pct(x["rendement"]), "c": f"{nomi} : {ui.pct(fi['rendement_indice'])}" if fi else "",
+         "bon": x["rendement"] >= fi["rendement_indice"] if fi else None, "x": "Ce que le portefeuille a rapporté en moyenne par an."},
+        {"k": "Risque (volatilité)", "v": ui.pct(x["volatilite"]), "c": f"{nomi} : {ui.pct(fi['volatilite_indice'])}" if fi else "",
+         "bon": x["volatilite"] <= fi["volatilite_indice"] if fi else None, "x": "L'ampleur habituelle des hausses et des baisses sur un an."},
+        {"k": "Ratio de Sharpe", "v": ui.num(x["sharpe"]), "c": f"{nomi} : {ui.num(fi['sharpe_indice'])}" if fi else "",
+         "bon": x["sharpe"] >= fi["sharpe_indice"] if fi else None, "x": "Gain au-delà du placement sans risque, par point de risque pris."},
+        {"k": "Tracking error", "v": ui.pct(fi["tracking_error"]) if fi else "–",
+         "c": f"Ratio d'information : {ui.num(fi['ratio_information'])}" if fi else "",
+         "bon": fi["ratio_information"] >= 0 if fi else None, "x": f"À quel point le portefeuille s'écarte du {nomi}, par an."},
+        {"k": "VaR 95 % à 1 jour", "v": ui.pct(-x["var95"], 2),
+         "c": f"soit {ui.eur(x['var_euros'])}" + (f" · {nomi} : {ui.pct(-fi['var_indice'], 2)}" if fi else ""),
+         "bon": x["var95"] <= fi["var_indice"] if fi else None, "x": "95 jours sur 100, la perte du jour ne dépasse pas ce niveau."},
+    ]))
+
+    # Répartition et stratégies
+    g, d = st.columns([0.9, 2], gap="medium")
+    with g, st.container(key="card_rep"):
+        md(ui.h3("Répartition", COURT[x["cle"]]))
+        st.plotly_chart(fig_donut(s, coul), width="stretch", theme=None, config=ui.CONFIG)
+        lg = ""
+        for a, w in sorted(x["poids"].items(), key=lambda kv: -kv[1]):
+            lg += (f'<div class="ov-lg"><span class="nm"><i style="background:{coul[a]}"></i><span>{ui.e(nom(a, infos))} · '
+                   f'<span class="ov-mini">{ui.e(infos[a]["place"])}</span></span></span><b>{ui.pct(w)} · {ui.eur(w * m)}</b></div>'
+                   f'<div class="ov-bar"><span style="width:{w * 100:.1f}%;background:{coul[a]}"></span></div>')
+        md(lg)
+    with d, st.container(key="card_strat"):
+        md(ui.h3("Les stratégies comparées", "Choisissez la stratégie affichée"))
+        lignes, cl = [], {}
+        for k, y in enumerate(s["strategies"]):
+            if not y["possible"]:
+                lignes.append([f'<span class="ov-cell"><b>{ui.e(y["nom"])}</b>{ui.pill("Impossible", "")}</span>', "", "–", "–", "–", "–"])
+                continue
+            etiquette = (ui.pill("Recommandée", "pos") if y["cle"] == "sharpe" else
+                         ui.pill("Identique", "") if y.get("identique") else
+                         ui.pill("Dominée", "neg") if y.get("dominee_par") else
+                         ui.pill("Le moins risqué", "calm") if y["cle"] == "tp" else "")
+            if y["cle"] == x["cle"]:
+                cl[k] = "rec"
+            yi = y.get("indice")
+            lignes.append([f'<span class="ov-cell"><b>{ui.e(y["nom"])}</b>{etiquette}</span>', ui.wbar([y["poids"][a] for a in x["poids"]], [coul[a] for a in x["poids"]]),
+                           ui.pct(y["rendement"]), ui.pct(y["volatilite"]), ui.num(y["sharpe"]),
+                           ui.pct(yi["tracking_error"]) if yi else "–"])
+        md(ui.table(["Stratégie", "Répartition", "Rendement", "Risque", "Sharpe", "Tracking error"], lignes,
+                    num_cols={2, 3, 4, 5}, classes_lignes=cl))
+        possibles = [y["cle"] for y in s["strategies"] if y["possible"]]
+        if ss.get("w_strategie") not in possibles:
+            ss.w_strategie = x["cle"]
+        champ(st.segmented_control, "Stratégie affichée", "strategie", options=possibles,
+              format_func=lambda k: COURT[k], selection_mode="single",
+              label_visibility="collapsed")
+        eq = next(y for y in s["strategies"] if y["cle"] == "equi")
+        rec = s["strategies"][0]
+        texte = (f"Objectif : le moins de risque possible pour un rendement élevé, soit le meilleur rapport gain/risque. "
+                 f"Le Solveur porte le Sharpe de {ui.num(eq['sharpe'])} (même poids partout) à {ui.num(rec['sharpe'])}.")
+        if eq.get("dominee_par"):
+            texte += (f" La répartition équipondérée est dominée : la recommandée rapporte plus ({ui.pct(rec['rendement'])} "
+                      f"contre {ui.pct(eq['rendement'])}) avec moins de risque ({ui.pct(rec['volatilite'])} contre "
+                      f"{ui.pct(eq['volatilite'])}).")
+        md(f'<p class="ov-small" style="margin-top:8px">{ui.e(texte)}</p>')
+
+    # Rendement / risque et choix du portefeuille
+    g, d = st.columns([1.65, 1], gap="medium")
+    with g, st.container(key="card_rr"):
+        md(ui.h3("Rendement en fonction du risque", f"Annualisés, sur {ss.annees} ans"))
+        st.plotly_chart(fig_rr(s), width="stretch", theme=None, config=ui.CONFIG)
+        md(legende_rr(s))
+    with d, st.container(key="card_choix"):
+        md(ui.h3("Le choix du portefeuille"))
+        ens = (f"Notre suggestion ({len(s['cols'])} actions)" if s["choix"] == "suggestion"
+               else f"Vos {len(s['cols'])} actions")
+        md(f'<div class="ov-mini">Objectif du client</div><div class="ov-prof">Le moins de risque possible pour un rendement élevé</div>'
+           + ui.kv([("Actions", ens), ("Stratégie", x["nom"]), ("Plafond par action", f"{ss.plafond} %"),
+                    ("Montant", ui.eur(m)), ("VaR 95 % à 1 jour", ui.eur(x["var_euros"])),
+                    ("Perte maximale acceptée", ui.eur(b["perte"])), ("Indice de référence", nomi)]))
+        tp = next(y for y in s["strategies"] if y["cle"] == "tp")
+        if tp["possible"] and tp.get("identique"):
+            md(ui.note("Ici, le portefeuille le moins risqué qui bat l'indice est aussi celui qui a le meilleur Sharpe : "
+                       "les deux méthodes donnent les mêmes poids.", "ok"))
+        elif tp["possible"]:
+            dv, dr = (rec["volatilite"] - tp["volatilite"]) * 100, (rec["rendement"] - tp["rendement"]) * 100
+            md(ui.note(f"Par rapport au portefeuille le moins risqué qui bat l'indice, on accepte {ui.num(dv, 1)} point de "
+                       f"risque en plus ({ui.pct(tp['volatilite'])} → {ui.pct(rec['volatilite'])}) pour gagner "
+                       f"{ui.num(dr, 1)} points de rendement ({ui.pct(tp['rendement'])} → {ui.pct(rec['rendement'])}).", "ok"))
+        st.page_link(P_INDICE, label="Détail face à l'indice")
+
+    # VaR en image
+    with st.container(key="card_var"):
+        md(ui.h3("Les mauvais jours : la VaR en image", f"Rendements quotidiens du portefeuille sur {ss.annees} ans"))
+        rp = x["valeur"].pct_change().dropna()
+        var = x["var95"]
+        g, d = st.columns([1.75, 1], gap="large")
+        with g:
+            st.plotly_chart(fig_var(rp.values, var), width="stretch", theme=None, config=ui.CONFIG)
+        with d:
+            pires = rp[rp < -var]
+            jour = rp.idxmin()
+            md(f'<div class="ov-mini">Seuil de perte d\'un mauvais jour</div><div class="ov-fig">{ui.pct(-var, 2)}</div>'
+               f'<div class="ov-small" style="margin-bottom:12px">soit {ui.eur(x["var_euros"])} sur {ui.eur(m)}</div>'
+               + ui.kv([("Jours observés", str(len(rp))),
+                        ("Jours plus mauvais que la VaR", f"{len(pires)} ({ui.num(len(pires) / len(rp) * 100, 0)} %)"),
+                        ("Perte moyenne ces jours-là", ui.pct(pires.mean(), 2) if len(pires) else "–"),
+                        ("Pire jour", f"{ui.pct(rp.min(), 2)} le {jour:%d/%m/%Y}")])
+               + '<p class="ov-small" style="margin-top:12px">Chaque barre compte les jours où le portefeuille a varié de '
+                 'ce pourcentage. Les barres rouges sont les 5 % de pires jours : la VaR est la frontière entre elles et '
+                 'les autres.</p>')
+        md('<div class="ov-legend2"><span><i class="sq" style="background:#D2382C"></i>Les 5 % de pires jours</span>'
+           '<span><i class="sq" style="background:#9DB4E8"></i>Les 95 % autres jours</span>'
+           '<span><i class="dash" style="border-color:#0A2540"></i>Seuil de la VaR 95 %</span></div>')
+
+    # Pourquoi ces actions
+    with st.container(key="card_why"):
+        n = len(x["poids"])
+        md(ui.h3(f"Pourquoi ces {n} actions"))
+        st_ = s["stats"]
+        cartes = ""
+        for a, w in sorted(x["poids"].items(), key=lambda kv: -kv[1]):
+            r = st_.loc[a]
+            if w < 0.005:
+                motif = "Poids nul : elle n'améliore pas le rapport rendement/risque du portefeuille."
+            elif w >= s["plafond"] - 0.001 and x["cle"] != "equi":
+                motif = f"Au plafond de {ss.plafond} % : l'une des actions qui améliorent le plus le rapport rendement/risque."
+            elif x["cle"] == "equi":
+                motif = "Même poids pour toutes les actions (stratégie témoin)."
+            else:
+                motif = "Complète le portefeuille : elle se combine bien avec les autres actions."
+            cartes += (f'<div class="ov-whyc"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'
+                       f'<span class="ov-tk">{ui.e(code(a))}</span><b style="color:#0A2540">{ui.pct(w)}</b></div>'
+                       f'<div style="font-weight:700;color:#0A2540;margin-top:10px">{ui.e(nom(a, infos))}</div>'
+                       f'<div class="ov-mini">{ui.e(infos[a]["place"])} · {ui.e(infos[a]["devise"])}</div>'
+                       f'<div style="margin-top:10px">{ui.kv([("Sharpe", ui.num(r["Sharpe"])), ("Rendement", ui.pct(r["Rendement annualisé"])), ("Risque", ui.pct(r["Volatilité"]))])}</div>'
+                       f'<p class="ov-small" style="margin:10px 0 0">{ui.e(motif)}</p></div>')
+        md(f'<div class="ov-why">{cartes}</div>')
+        st.page_link(P_COMBI, label="Voir toutes les combinaisons testées")
+
+    md(f'<div class="ov-foot">Simulation sur les cours passés ({s["d0"]:%d/%m/%Y} – {s["d1"]:%d/%m/%Y}), hors frais et '
+       'impôts, avec une répartition supposée constante. Les performances passées ne préjugent pas des performances '
+       'futures. Outil d\'aide à la décision, pas un conseil en investissement personnalisé.</div>')
+
+
+# ---------------- Écran : Vos actions ----------------
 
 def page_actions():
-    ui.entete("Étape 2", "Vos actions", "La fiche d'identité de chaque action sur la période : ce qu'elle a "
-              "rapporté, à quel point elle a varié, et si le risque a été bien payé.")
+    entete("1. Vos actions", "Vos actions", "La fiche d'identité de chaque action sur la période : ce qu'elle a rapporté, "
+           "à quel point elle a varié, et si le risque a été bien payé.")
     s = etat()
     if s is None:
         return besoin_analyse()
     infos, st_ = s["infos"], s["stats"].sort_values("Rang (Sharpe)")
     ind = s["indice"]
     rb = ind["serie"].pct_change().dropna() if ind else None
-    lignes = []
-    for sym, r in st_.iterrows():
-        a = infos[sym]
-        b = calculs.beta(s["R"][sym], rb) if rb is not None else float("nan")
-        lignes.append([a["nom"], sym, a["place"], a["devise"], ui.pct(r["Rendement annualisé"]), ui.pct(r["Volatilité"]),
-                       ui.num(r["Sharpe"]), ui.num(b), ui.pct(r["VaR 95 % à 1 jour"], 2), int(r["Rang (Sharpe)"])])
-    st.markdown(ui.table(["Action", "Symbole", "Place", "Devise", "Rendement / an", "Volatilité", "Sharpe",
-                          f"Bêta ({INDICES[s['indice_cle']]['nom']})", "VaR 95 %", "Rang"], lignes,
-                         num_cols={4, 5, 6, 7, 8, 9}), unsafe_allow_html=True)
-    st.caption(f"Sharpe calculé avec un taux sans risque de {ui.num(ss.rf, 3)} % (€STR). VaR : perte journalière "
-               "dépassée seulement 1 jour sur 20 (méthode du cours). Bêta : quand l'indice perd 1 %, ce que perd "
-               "l'action en moyenne.")
+    nomi = INDICES[s["indice_cle"]]["nom"]
+    with st.container(key="card_fiches"):
+        md(ui.h3("Les actions saisies", f"Classées par ratio de Sharpe · bêta face au {nomi}"))
+        lignes, cl = [], {}
+        for k, (sym, r) in enumerate(st_.iterrows()):
+            a = infos[sym]
+            if sym in s["cols"]:
+                cl[k] = "rec"
+            bt = calculs.beta(s["R"][sym], rb) if rb is not None else float("nan")
+            lignes.append([a["nom"], code(sym), a["place"], a["devise"], ui.pct(r["Rendement annualisé"]),
+                           ui.pct(r["Volatilité"]), ui.num(r["Sharpe"]), ui.num(bt), ui.pct(-r["VaR 95 % à 1 jour"], 2),
+                           int(r["Rang (Sharpe)"])])
+        md(ui.table(["Action", "Code", "Place", "Devise", "Rendement / an", "Volatilité", "Sharpe", "Bêta",
+                     "VaR 95 %", "Rang"], lignes, num_cols={4, 5, 6, 7, 8, 9}, classes_lignes=cl, gras_premiere=True))
+        md(f'<p class="ov-small" style="margin-top:8px">En bleu : les actions du portefeuille étudié. Sharpe calculé avec un '
+           f'taux sans risque de {ui.num(ss.rf, 3)} % (€STR). VaR : perte journalière dépassée seulement 1 jour sur 20 '
+           f'(méthode du cours). Bêta : quand le {ui.e(nomi)} perd 1 %, ce que perd l\'action en moyenne.</p>')
+    with st.container(key="card_corr"):
+        md(ui.h3("Quelles actions bougent ensemble ?", "Matrice de corrélation des rendements quotidiens"))
+        Cm = s["R"].corr()
+        noms = [infos[c]["nom"] for c in Cm.columns]
+        fig = go.Figure(go.Heatmap(z=Cm.values, x=noms, y=noms, zmin=-1, zmax=1,
+                                   colorscale=[[0, "#0E8C7E"], [0.5, "#FFFFFF"], [1, "#2155E6"]],
+                                   text=np.vectorize(lambda v: ui.num(v))(Cm.values), texttemplate="%{text}",
+                                   textfont=dict(color=ui.C["navy"]), xgap=2, ygap=2,
+                                   hovertemplate="%{y} / %{x} : %{text}<extra></extra>", showscale=False))
+        ui.style_clair(fig, 110 + 46 * len(noms))
+        fig.update_yaxes(autorange="reversed", showgrid=False)
+        st.plotly_chart(fig, width="stretch", theme=None, config=ui.CONFIG)
+        hautes = [(noms[i], noms[j], Cm.values[i, j]) for i in range(len(noms)) for j in range(i + 1, len(noms))
+                  if Cm.values[i, j] > 0.7]
+        if hautes:
+            md(ui.note("Corrélation supérieure à 0,7 : " + " ; ".join(f"{a} et {b_} ({ui.num(v)})" for a, b_, v in hautes)
+                       + ". Ces actions évoluent presque pareil et diversifient peu.", "warn"))
+        else:
+            md('<p class="ov-small">Proche de 1 : elles montent et baissent ensemble. Proche de 0 : chacune suit sa route. '
+               'Négatif : quand l\'une baisse, l\'autre a tendance à monter. Aucune paire ne dépasse 0,7.</p>')
 
-    st.subheader("Quelles actions bougent ensemble ?")
-    C = s["R"].corr()
-    noms = [infos[c]["nom"] for c in C.columns]
-    fig = go.Figure(go.Heatmap(z=C.values, x=noms, y=noms, zmin=-1, zmax=1,
-                               colorscale=[[0, "#0E8C7E"], [0.5, "#FFFFFF"], [1, "#2155E6"]],
-                               text=np.vectorize(lambda v: ui.num(v))(C.values), texttemplate="%{text}",
-                               hovertemplate="%{y} / %{x} : %{text}<extra></extra>", colorbar=dict(title="Corr.")))
-    fig.update_yaxes(autorange="reversed")
-    st.plotly_chart(ui.figure(fig, 120 + 46 * len(noms)), width="stretch")
-    hautes = [(noms[i], noms[j], C.values[i, j]) for i in range(len(noms)) for j in range(i + 1, len(noms))
-              if C.values[i, j] > 0.7]
-    if hautes:
-        st.markdown(ui.note("Corrélation supérieure à 0,7 : " + " ; ".join(f"{a} et {b} ({ui.num(v)})" for a, b, v in hautes)
-                            + ". Ces actions évoluent presque pareil et diversifient peu.", "warn"), unsafe_allow_html=True)
-    else:
-        st.caption("Proche de 1 : elles montent et baissent ensemble. Proche de 0 : chacune suit sa route. "
-                   "Négatif : quand l'une baisse, l'autre a tendance à monter. Aucune paire ne dépasse 0,7.")
 
-
-# ---------------- Écran 3 : Combinaisons ----------------
+# ---------------- Écran : Combinaisons ----------------
 
 def page_combinaisons():
-    ui.entete("Étape 3", "Combinaisons", "Orivest teste toutes les combinaisons d'au moins deux de vos actions "
-              "et regarde si un portefeuille plus petit fait aussi bien.")
+    entete("2. Combinaisons", "Combinaisons", "Orivest teste toutes les combinaisons d'au moins deux de vos actions "
+           "et regarde si un portefeuille plus petit fait aussi bien.")
     s = etat()
     if s is None:
         return besoin_analyse()
@@ -249,330 +621,247 @@ def page_combinaisons():
     sug = co["suggestion"]
     noms_sug = ", ".join(nom(a, infos) for a in sug["Actions"])
     if co["moins_d_actions"]:
-        st.markdown(ui.note(f"Vous avez proposé {n} actions, mais {sug['Taille']} suffisent ({noms_sug}) : leur "
-                            f"meilleur Sharpe ({ui.num(sug['Sharpe'])}) est à moins de {ui.num(co['tolerance'])} du "
-                            f"meilleur possible ({ui.num(co['meilleures']['Sharpe'].max())}).", "info"),
-                    unsafe_allow_html=True)
+        md(ui.note(f"Vous avez proposé {n} actions, mais {sug['Taille']} suffisent ({noms_sug}) : leur meilleur Sharpe "
+                   f"({ui.num(sug['Sharpe'])}) est à moins de {ui.num(co['tolerance'])} du meilleur possible "
+                   f"({ui.num(co['meilleures']['Sharpe'].max())}).", "info"))
     else:
-        st.markdown(ui.note(f"Toutes vos actions sont utiles : aucun portefeuille plus petit n'atteint le même "
-                            f"rapport rendement/risque.", "ok"), unsafe_allow_html=True)
-    st.markdown(f"**{len(co['toutes'])} combinaisons testées.** Pour chaque taille, la meilleure :")
-    lignes, cl = [], {}
-    for k, r in co["meilleures"].iterrows():
-        if r["Taille"] == sug["Taille"]:
-            cl[k] = "rec"
-        lignes.append([int(r["Taille"]), ", ".join(nom(a, infos) for a in r["Actions"]), ui.num(r["Sharpe"]),
-                       ui.pct(r["Rendement"]), ui.pct(r["Volatilité"]), ui.pct(r["Risque minimal (meilleur de la taille)"])])
-    st.markdown(ui.table(["Taille", "Meilleure combinaison", "Meilleur Sharpe", "Rendement", "Volatilité",
-                          "Risque minimal possible"], lignes, num_cols={0, 2, 3, 4, 5}, classes_lignes=cl),
-                unsafe_allow_html=True)
-    st.caption(f"Plafond par action : {ss.plafond} %, relevé à 100 % ÷ taille pour les petites combinaisons. "
-               "En théorie, ajouter une action ne dégrade jamais le meilleur portefeuille, car le Solveur peut lui "
-               "donner un poids nul : « moins d'actions suffisent » veut dire que les autres n'apportent rien. "
-               "Si vous visez surtout le risque le plus bas, la dernière colonne montre ce que chaque taille permet.")
-
-    st.subheader("Quel portefeuille étudier ?")
-    options = {}
-    if co["moins_d_actions"]:
-        options["suggestion"] = f"Notre suggestion : {sug['Taille']} actions ({noms_sug})"
-    options["vos"] = f"Vos {n} actions"
-    actuel = s["choix"] if s["choix"] in options else list(options)[0]
-    choix = st.radio("Portefeuille", list(options), format_func=options.get, index=list(options).index(actuel),
-                     label_visibility="collapsed")
-    if choix != ss.get("ensemble"):
-        ss.ensemble = choix
-        st.rerun()
+        md(ui.note("Toutes vos actions sont utiles : aucun portefeuille plus petit n'atteint le même rapport "
+                   "rendement/risque.", "ok"))
+    with st.container(key="card_tailles"):
+        md(ui.h3("La meilleure combinaison pour chaque taille", f"{len(co['toutes'])} combinaisons testées"))
+        lignes, cl = [], {}
+        for k, r in co["meilleures"].iterrows():
+            if r["Taille"] == sug["Taille"]:
+                cl[k] = "rec"
+            lignes.append([f"{int(r['Taille'])} actions", ", ".join(nom(a, infos) for a in r["Actions"]),
+                           ui.num(r["Sharpe"]), ui.pct(r["Rendement"]), ui.pct(r["Volatilité"]),
+                           ui.pct(r["Risque minimal (meilleur de la taille)"])])
+        md(ui.table(["Taille", "Meilleure combinaison", "Meilleur Sharpe", "Rendement", "Volatilité",
+                     "Risque minimal possible"], lignes, num_cols={2, 3, 4, 5}, classes_lignes=cl, gras_premiere=True))
+        md(f'<p class="ov-small" style="margin-top:8px">Plafond : {ss.plafond} % par action, relevé à 100 % ÷ taille pour '
+           'les petites combinaisons. En théorie, ajouter une action ne dégrade jamais le meilleur portefeuille, car le '
+           'Solveur peut lui donner un poids nul : « moins d\'actions suffisent » veut dire que les autres n\'apportent rien. '
+           'Si vous visez surtout le risque le plus bas, la dernière colonne montre ce que chaque taille permet.</p>')
+    with st.container(key="card_choixens"):
+        md(ui.h3("Quel portefeuille étudier ?"))
+        options = {}
+        if co["moins_d_actions"]:
+            options["suggestion"] = f"Notre suggestion : {sug['Taille']} actions ({noms_sug})"
+        options["vos"] = f"Vos {n} actions"
+        actuel = s["choix"] if s["choix"] in options else list(options)[0]
+        choix = st.radio("Portefeuille", list(options), format_func=options.get, index=list(options).index(actuel),
+                         label_visibility="collapsed")
+        if choix != ss.get("ensemble"):
+            ss.ensemble = choix
+            if choix != actuel:
+                st.rerun()
     with st.expander(f"Toutes les combinaisons ({len(co['toutes'])})"):
-        t = co["toutes"].head(300).copy()
-        t["Actions"] = t["Actions"].map(lambda xs: ", ".join(nom(a, infos) for a in xs))
-        st.dataframe(t[["Taille", "Actions", "Sharpe", "Rendement", "Volatilité", "Risque minimal"]],
-                     hide_index=True, width="stretch",
-                     column_config={"Sharpe": st.column_config.NumberColumn(format="%.2f"),
-                                    "Rendement": st.column_config.NumberColumn(format="percent"),
-                                    "Volatilité": st.column_config.NumberColumn(format="percent"),
-                                    "Risque minimal": st.column_config.NumberColumn(format="percent")})
+        t = co["toutes"].head(200)
+        md(ui.table(["Taille", "Actions", "Sharpe", "Rendement", "Volatilité", "Risque minimal"],
+                    [[int(r["Taille"]), ", ".join(nom(a, infos) for a in r["Actions"]), ui.num(r["Sharpe"]),
+                      ui.pct(r["Rendement"]), ui.pct(r["Volatilité"]), ui.pct(r["Risque minimal"])]
+                     for _, r in t.iterrows()], num_cols={0, 2, 3, 4, 5}))
 
 
-# ---------------- Écran 4 : Notre proposition ----------------
+# ---------------- Écran : Optimisation ----------------
 
-def page_proposition():
-    ui.entete("Étape 4", "Notre proposition", "Trois stratégies calculées sur votre portefeuille. Vous choisissez "
-              "une stratégie ; Orivest calcule les poids.")
+def page_optimisation():
+    entete("3. Optimisation", "Optimisation", "Le Solveur calcule les poids de chaque stratégie : total 100 %, aucun poids "
+           f"négatif, au plus {ss.plafond} % par action.")
     s = etat()
     if s is None:
         return besoin_analyse()
-    infos, b = s["infos"], s["b"]
-    for genre, msg in calculs.alertes(s["choisie"], b["perte"], b["horizon"],
-                                      sum(1 for l in b["lignes"] if l["Statut"] != "Acceptée"),
-                                      s["combi"] if s["choix"] == "vos" else None,
-                                      {k: v["nom"] for k, v in infos.items()}):
-        st.markdown(ui.note(msg, genre), unsafe_allow_html=True)
-
-    lignes, cl = [], {}
-    for k, x in enumerate(s["strategies"]):
-        if not x["possible"]:
-            lignes.append([x["nom"], x["regle"], "–", "–", "–", "–", ui.pill("Impossible", "no")])
-            continue
-        if x["cle"] == "sharpe":
-            verdict, cl[k] = ui.pill("Recommandée", "rec"), "rec"
-        elif x.get("identique"):
-            verdict = ui.pill("Identique à la recommandée", "no")
-        elif x["dominee_par"]:
-            verdict = ui.pill("Dominée", "dom")
-        else:
-            verdict = ui.pill("Alternative", "no")
-        lignes.append([x["nom"], x["regle"], ui.pct(x["rendement"]), ui.pct(x["volatilite"]), ui.num(x["sharpe"]),
-                       ui.eur(x["var_euros"]), verdict])
-    st.markdown(ui.table(["Stratégie", "Règle du Solveur", "Rendement / an", "Volatilité", "Sharpe",
-                          "VaR 95 % (1 jour)", ""], lignes, num_cols={2, 3, 4, 5}, classes_lignes=cl),
-                unsafe_allow_html=True)
-    if any(x.get("identique") for x in s["strategies"]):
-        st.caption("Avec ce plafond, le portefeuille le moins risqué qui bat l'indice est aussi celui qui a le meilleur "
-                   "Sharpe : les deux stratégies donnent les mêmes poids.")
-    imp = [x for x in s["strategies"] if not x["possible"]]
-    for x in imp:
-        st.caption(f"{x['nom']} : {x['raison']}")
-    dom = [x for x in s["strategies"] if x["possible"] and x.get("dominee_par")]
-    for x in dom:
-        st.caption(f"{x['nom']} est dominée : « {x['dominee_par']} » rapporte plus avec moins de risque.")
-
-    possibles = {x["cle"]: x["nom"] for x in s["strategies"] if x["possible"]}
-    cle = st.radio("Stratégie retenue", list(possibles), format_func=possibles.get, horizontal=True,
-                   index=list(possibles).index(s["choisie"]["cle"]))
-    if cle != ss.strategie:
-        ss.strategie = cle
-        st.rerun()
-    x = s["choisie"]
-    fi = x.get("indice")
-    st.markdown(ui.kpis([
-        ("Rendement annualisé", ui.pct(x["rendement"]), "sur les 3 dernières années", True),
-        ("Volatilité", ui.pct(x["volatilite"]), "à quel point la valeur varie"),
-        ("Ratio de Sharpe", ui.num(x["sharpe"]), "gain obtenu par point de risque"),
-        ("VaR 95 % à 1 jour", ui.eur(x["var_euros"]), f"perte maximale acceptée : {ui.eur(b['perte'])}"),
-        ("Face à l'indice", ("Battu" if fi["battu"] else "Non battu") if fi else "–",
-         f"{INDICES[s['indice_cle']]['nom']} : {ui.pct(fi['rendement_indice'])} / an" if fi else "indice indisponible"),
-    ]), unsafe_allow_html=True)
-
-    st.subheader("Composition")
-    poids = sorted(x["poids"].items(), key=lambda kv: -kv[1])
-    g, d = st.columns([1, 1.1], gap="large")
-    with g:
-        st.markdown(ui.table(["Action", "Poids", "Montant"],
-                             [[nom(a, infos), ui.pct(w), ui.eur(w * b["montant"])] for a, w in poids],
-                             num_cols={1, 2}), unsafe_allow_html=True)
-        st.caption(f"Plafond : {ss.plafond} % par action. Montant total : {ui.eur(b['montant'])}.")
-    with d:
-        fig = go.Figure(go.Bar(x=[w for _, w in poids][::-1], y=[nom(a, infos) for a, _ in poids][::-1],
-                               orientation="h", marker_color=ui.C["accent"],
-                               text=[ui.pct(w) for _, w in poids][::-1], textposition="outside",
-                               hovertemplate="%{y} : %{text}<extra></extra>"))
-        fig.update_xaxes(tickformat=".0%", range=[0, max(w for _, w in poids) * 1.25])
-        st.plotly_chart(ui.figure(fig, 80 + 44 * len(poids)), width="stretch")
+    infos, m = s["infos"], s["b"]["montant"]
+    cols = list(s["Rf"].columns)
+    with st.container(key="card_poids"):
+        md(ui.h3("Les poids calculés par le Solveur", "Une colonne par stratégie"))
+        strats = [y for y in s["strategies"] if y["possible"]]
+        lignes = [[nom(a, infos)] + [ui.pct(y["poids"][a]) for y in strats] for a in cols]
+        lignes.append(["Rendement annualisé"] + [ui.pct(y["rendement"]) for y in strats])
+        lignes.append(["Volatilité"] + [ui.pct(y["volatilite"]) for y in strats])
+        lignes.append(["Ratio de Sharpe"] + [ui.num(y["sharpe"]) for y in strats])
+        lignes.append(["VaR 95 % à 1 jour"] + [ui.eur(y["var_euros"]) for y in strats])
+        md(ui.table(["Action"] + [y["nom"] for y in strats], lignes, num_cols=set(range(1, len(strats) + 1)),
+                    gras_premiere=True))
+        for y in s["strategies"]:
+            md(f'<p class="ov-small" style="margin:6px 0 0"><b>{ui.e(y["nom"])}</b> : {ui.e(y["regle"])}'
+               + (f' — {ui.e(y["raison"])}' if not y["possible"] else "")
+               + (" (mêmes poids que la recommandée)" if y.get("identique") else "")
+               + (f' — dominée par « {ui.e(y["dominee_par"])} »' if y.get("dominee_par") else "") + "</p>")
+    with st.container(key="card_front"):
+        md(ui.h3("Frontière efficiente", "Le risque le plus bas possible pour chaque niveau de rendement"))
+        st.plotly_chart(fig_rr(s, 470), width="stretch", theme=None, config=ui.CONFIG)
+        md(legende_rr(s))
+        rec = s["strategies"][0]
+        md(f'<p class="ov-small" style="margin-top:8px">À gauche de la courbe : impossible avec ces actions. À droite : des '
+           f'portefeuilles mal réglés, qui pourraient rapporter plus pour le même risque. La stratégie recommandée '
+           f'({ui.pct(rec["rendement"])} pour {ui.pct(rec["volatilite"])} de risque) est le point où la droite partant du taux '
+           f'sans risque touche la courbe : c\'est là que le ratio de Sharpe est le plus élevé.</p>')
 
 
-# ---------------- Écran 5 : Frontière ----------------
-
-def page_frontiere():
-    ui.entete("Étape 5", "Frontière efficiente", "Pour chaque niveau de rendement, le risque le plus bas possible "
-              "avec vos actions. Les meilleurs portefeuilles sont sur la courbe.")
-    s = etat()
-    if s is None:
-        return besoin_analyse()
-    Rf, infos = s["Rf"], s["infos"]
-    mu, S = (Rf.mean() * calculs.JOURS).values, (Rf.cov() * calculs.JOURS).values
-    fr = calculs.frontiere(mu, S, s["plafond"], 40)
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(x=fr["Volatilité"], y=fr["Rendement"], mode="lines", name="Frontière efficiente",
-                             line=dict(color=ui.C["accent"], width=3),
-                             hovertemplate="Risque %{x:.1%}<br>Rendement %{y:.1%}<extra></extra>"))
-    st_ = s["stats"].loc[Rf.columns]
-    fig.add_trace(go.Scatter(x=st_["Volatilité"], y=st_["Rendement annualisé"], mode="markers+text", name="Actions",
-                             text=[infos[c]["nom"] for c in Rf.columns], textposition="top center",
-                             marker=dict(size=9, color="#FFFFFF", line=dict(color=ui.C["navy"], width=1.5)),
-                             hovertemplate="%{text}<br>Risque %{x:.1%}<br>Rendement %{y:.1%}<extra></extra>"))
-    formes = {"sharpe": ("star", 18, ui.C["accent"]), "tp": ("diamond", 13, ui.C["teal"]),
-              "equi": ("square", 11, ui.C["or"])}
-    autres = [c for c in s["R"].columns if c not in Rf.columns]
-    if autres:
-        sa = s["stats"].loc[autres]
-        fig.add_trace(go.Scatter(x=sa["Volatilité"], y=sa["Rendement annualisé"], mode="markers+text",
-                                 name="Écartées par la suggestion", text=[infos[c]["nom"] for c in autres],
-                                 textposition="top center", textfont=dict(color=ui.C["pale"]),
-                                 marker=dict(size=8, color="#FFFFFF", line=dict(color=ui.C["pale"], width=1.2)),
-                                 hovertemplate="%{text}<br>Risque %{x:.1%}<br>Rendement %{y:.1%}<extra></extra>"))
-    for x in s["strategies"]:
-        if x["possible"] and not x.get("identique"):
-            f, t, c = formes[x["cle"]]
-            fig.add_trace(go.Scatter(x=[x["volatilite"]], y=[x["rendement"]], mode="markers", name=x["nom"],
-                                     marker=dict(symbol=f, size=t, color=c, line=dict(color="#FFFFFF", width=1)),
-                                     hovertemplate=f"{ui.e(x['nom'])}<br>Risque %{{x:.1%}}<br>Rendement %{{y:.1%}}<extra></extra>"))
-    fi = s["choisie"].get("indice")
-    if fi:
-        n_ind = INDICES[s["indice_cle"]]["nom"]
-        fig.add_trace(go.Scatter(x=[fi["volatilite_indice"]], y=[fi["rendement_indice"]], mode="markers+text",
-                                 name=n_ind, text=[n_ind], textposition="bottom center",
-                                 marker=dict(symbol="circle", size=12, color=ui.C["indice"]),
-                                 hovertemplate=f"{n_ind}<br>Risque %{{x:.1%}}<br>Rendement %{{y:.1%}}<extra></extra>"))
-    xs = list(fr["Volatilité"]) + list(s["stats"]["Volatilité"]) + ([fi["volatilite_indice"]] if fi else [])
-    fig.update_xaxes(title="Risque (volatilité annuelle)", tickformat=".0%",
-                     range=[min(xs) - 0.015, max(xs) + 0.035])
-    fig.update_yaxes(title="Rendement annualisé", tickformat=".0%")
-    st.plotly_chart(ui.figure(fig, 520), width="stretch")
-    rec = next(x for x in s["strategies"] if x["cle"] == "sharpe")
-    st.caption(f"À gauche de la courbe : impossible avec ces actions. À droite : des portefeuilles mal réglés, qui "
-               f"pourraient rapporter plus pour le même risque. La stratégie recommandée ({ui.pct(rec['rendement'])} "
-               f"pour {ui.pct(rec['volatilite'])} de risque) est le point où la pente depuis le taux sans risque "
-               "est la plus forte.")
-
-
-# ---------------- Écran 6 : Face à l'indice ----------------
+# ---------------- Écran : Face à l'indice ----------------
 
 def page_indice():
     s = etat()
-    ui.entete("Étape 6", "Face à l'indice", "Le portefeuille bat-il l'indice de son marché, et sans prendre trop "
-              "de risque ?")
+    nomi = INDICES[s["indice_cle"]]["nom"] if s else "l'indice"
+    entete("4. Face à l'indice", f"Face au {nomi}" if s else "Face à l'indice",
+           "Le portefeuille bat-il l'indice de son marché, et sans prendre trop de risque ?")
     if s is None:
         return besoin_analyse()
     x, cle = s["choisie"], s["indice_cle"]
     info = INDICES[cle]
-    st.markdown(ui.note(s["raison_indice"], "info"), unsafe_allow_html=True)
+    md(ui.note(s["raison_indice"], "info"))
     if s["remplacement"]:
-        st.markdown(ui.note(s["remplacement"], "warn"), unsafe_allow_html=True)
+        md(ui.note(s["remplacement"], "warn"))
     fi = x.get("indice")
     if not fi:
-        st.markdown(ui.note("Indice indisponible sur Yahoo Finance pour le moment.", "neg"), unsafe_allow_html=True)
+        md(ui.note("Indice indisponible sur Yahoo Finance pour le moment.", "neg"))
         return
-    st.caption(f"Stratégie : {x['nom']}. Indice suivi avec : {info['support']} (code Yahoo {s['indice']['code']}), "
-               "converti en euros.")
-    battu = ui.pill("Battu", "ok") if fi["battu"] else ui.pill("Non battu", "dom")
-    sharpe_ok = ui.pill("Mieux payé", "ok") if x["sharpe"] > fi["sharpe_indice"] else ui.pill("Moins bien payé", "dom")
-    lignes = [
-        ["1. Battre l'indice", "Rendement annualisé", ui.pct(x["rendement"]), ui.pct(fi["rendement_indice"]), battu],
-        ["2. Sans trop de risque", "Volatilité", ui.pct(x["volatilite"]), ui.pct(fi["volatilite_indice"]),
-         ui.pill("Comparable" if x["volatilite"] <= fi["volatilite_indice"] * 1.1 else "Plus risqué",
-                 "ok" if x["volatilite"] <= fi["volatilite_indice"] * 1.1 else "dom")],
-        ["", "Ratio de Sharpe", ui.num(x["sharpe"]), ui.num(fi["sharpe_indice"]), sharpe_ok],
-    ]
-    st.markdown(ui.table(["Niveau", "Indicateur", "Portefeuille", info["nom"], "Verdict"], lignes, num_cols={2, 3}),
-                unsafe_allow_html=True)
+    with st.container(key="card_verdict"):
+        md(ui.h3("Le verdict", f"Stratégie : {x['nom']}"))
+        bat = x["rendement"] > fi["rendement_indice"]
+        ok_vol = x["volatilite"] <= fi["volatilite_indice"] * 1.1
+        lignes = [
+            ["1. Battre l'indice", "Rendement annualisé", ui.pct(x["rendement"]), ui.pct(fi["rendement_indice"]),
+             ui.pill("Battu", "pos") if bat else ui.pill("Non battu", "neg")],
+            ["2. Sans trop de risque", "Volatilité", ui.pct(x["volatilite"]), ui.pct(fi["volatilite_indice"]),
+             ui.pill("Comparable", "pos") if ok_vol else ui.pill("Plus risqué", "neg")],
+            ["", "Ratio de Sharpe", ui.num(x["sharpe"]), ui.num(fi["sharpe_indice"]),
+             ui.pill("Mieux payé", "pos") if x["sharpe"] > fi["sharpe_indice"] else ui.pill("Moins bien payé", "neg")],
+        ]
+        md(ui.table(["Niveau", "Indicateur", "Portefeuille", info["nom"], "Verdict"], lignes, num_cols={2, 3},
+                    gras_premiere=True))
+        md(f'<p class="ov-small" style="margin-top:8px">Indice suivi avec : {ui.e(info["support"])} (code Yahoo '
+           f'{ui.e(s["indice"]["code"])}), converti en euros.</p>')
+    with st.container(key="card_b100"):
+        md(ui.h3("Évolution de 100 € investis", "Base 100"))
+        b100 = fi["base100"]
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=b100.index, y=b100["p"], line=dict(color=ui.C["accent"], width=2.4),
+                                 hovertemplate="%{x|%d/%m/%Y} · Portefeuille : %{y:.1f}<extra></extra>"))
+        fig.add_trace(go.Scatter(x=b100.index, y=b100["i"], line=dict(color=ui.C["indice"], width=1.8, dash="dash"),
+                                 hovertemplate="%{x|%d/%m/%Y} · " + info["nom"] + " : %{y:.1f}<extra></extra>"))
+        ui.style_clair(fig, 330)
+        tv, tt = ui.ticks_mois(b100.index)
+        fig.update_xaxes(tickvals=tv, ticktext=tt)
+        st.plotly_chart(fig, width="stretch", theme=None, config=ui.CONFIG)
+        m = s["b"]["montant"]
+        md(f'<div class="ov-legend2"><span><i class="ln" style="background:{ui.C["accent"]}"></i>Portefeuille</span>'
+           f'<span><i class="dash"></i>{ui.e(info["nom"])}</span></div>'
+           f'<p class="ov-small" style="margin-top:8px">{ui.eur(m)} investis seraient devenus '
+           f'{ui.eur(m * (1 + fi["perf_portefeuille"]))}, contre {ui.eur(m * (1 + fi["perf_indice"]))} dans l\'indice.</p>')
+    md(ui.kpis([
+        {"k": "Tracking error", "v": ui.pct(fi["tracking_error"]), "x": "À quel point le portefeuille s'écarte de l'indice."},
+        {"k": "Surperformance", "v": ui.pct(fi["surperformance"], signe=True), "x": "Par an, en moyenne."},
+        {"k": "Ratio d'information", "v": ui.num(fi["ratio_information"]), "x": "S'écarter de l'indice a-t-il payé ?"},
+        {"k": "Bêta", "v": ui.num(fi["beta"]), "x": "Quand l'indice perd 1 %, ce que perd le portefeuille."},
+    ]))
+    with st.container(key="card_autres"):
+        md(ui.h3("Et face aux autres indices ?", "Pour information"))
+        lignes, cl = [], {}
+        for k, (ck, d) in enumerate(s["b"]["indices"].items()):
+            if not d:
+                lignes.append([INDICES[ck]["nom"], "indisponible", "–", "–", ""])
+                continue
+            c = calculs.face_a_l_indice(x["valeur"], d["serie"], s["rf"])
+            if ck == cle:
+                cl[k] = "rec"
+            lignes.append([INDICES[ck]["nom"] + (" (référence)" if ck == cle else ""), ui.pct(c["rendement_indice"]),
+                           ui.pct(c["volatilite_indice"]), ui.num(c["sharpe_indice"]),
+                           ui.pill("Battu", "pos") if x["rendement"] > c["rendement_indice"] else ui.pill("Non battu", "neg")])
+        md(ui.table(["Indice", "Rendement / an", "Volatilité", "Sharpe", "Portefeuille"], lignes, num_cols={1, 2, 3},
+                    classes_lignes=cl, gras_premiere=True))
+        md('<p class="ov-small" style="margin-top:8px">La référence reste l\'indice qui correspond aux marchés du portefeuille ; '
+           'les autres sont donnés pour information.</p>')
 
-    b100 = fi["base100"]
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(x=b100.index, y=b100["p"], name="Portefeuille", line=dict(color=ui.C["accent"], width=2.4),
-                             hovertemplate="%{x|%d/%m/%Y} : %{y:.1f}<extra>Portefeuille</extra>"))
-    fig.add_trace(go.Scatter(x=b100.index, y=b100["i"], name=info["nom"], line=dict(color=ui.C["indice"], width=2),
-                             hovertemplate="%{x|%d/%m/%Y} : %{y:.1f}<extra>" + info["nom"] + "</extra>"))
-    fig.update_yaxes(title="Base 100")
-    st.subheader("Évolution de 100 € investis")
-    st.plotly_chart(ui.figure(fig, 380), width="stretch")
-    m = s["b"]["montant"]
-    st.caption(f"{ui.eur(m)} investis seraient devenus {ui.eur(m * (1 + fi['perf_portefeuille']))}, contre "
-               f"{ui.eur(m * (1 + fi['perf_indice']))} dans l'indice.")
 
-    st.subheader("Le détail")
-    st.markdown(ui.kpis([
-        ("Tracking error", ui.pct(fi["tracking_error"]), "à quel point le portefeuille s'écarte de l'indice"),
-        ("Surperformance", ui.pct(fi["surperformance"], signe=True), "par an, en moyenne"),
-        ("Ratio d'information", ui.num(fi["ratio_information"]), "s'écarter de l'indice a-t-il payé ?"),
-        ("Bêta", ui.num(fi["beta"]), "quand l'indice perd 1 %, ce que perd le portefeuille"),
-    ]), unsafe_allow_html=True)
-
-    st.subheader("Et face aux autres indices ?")
-    lignes = []
-    for k, d in s["b"]["indices"].items():
-        if not d:
-            lignes.append([INDICES[k]["nom"], "indisponible", "–", "–", ""])
-            continue
-        c = calculs.face_a_l_indice(x["valeur"], d["serie"], s["rf"])
-        lignes.append([INDICES[k]["nom"] + (" (référence)" if k == cle else ""), ui.pct(c["rendement_indice"]),
-                       ui.pct(c["volatilite_indice"]), ui.num(c["sharpe_indice"]),
-                       ui.pill("Battu", "ok") if x["rendement"] > c["rendement_indice"] else ui.pill("Non battu", "dom")])
-    st.markdown(ui.table(["Indice", "Rendement / an", "Volatilité", "Sharpe", "Portefeuille"], lignes,
-                         num_cols={1, 2, 3}), unsafe_allow_html=True)
-    st.caption("Pour information seulement : la référence reste l'indice qui correspond aux marchés du portefeuille.")
-
-
-# ---------------- Écran 7 : Actualités ----------------
+# ---------------- Écran : Actualités ----------------
 
 def page_actualites():
-    ui.entete("Actualités", "Actualités", "Les dernières nouvelles des actions de votre portefeuille, d'après "
-              "Yahoo Finance.")
+    entete("Actualités", "Actualités", "Les dernières nouvelles des actions du portefeuille, d'après Yahoo Finance.")
     s = etat()
     if s is None:
         return besoin_analyse()
-    for sym in s["cols"]:
-        st.markdown(f"### {ui.e(nom(sym, s['infos']))}")
-        art = _actualites(sym)
-        if not art:
-            st.caption("Aucune actualité disponible pour le moment.")
-            continue
-        items = "".join(f'<li><a href="{ui.e(a["lien"])}" target="_blank" rel="noopener">{ui.e(a["titre"])}</a>'
-                        f' <span style="color:#8794A8">· {ui.e(a["source"])} {ui.e(a["date"])}</span></li>' for a in art)
-        st.markdown(f"<ul>{items}</ul>", unsafe_allow_html=True)
+    for i, sym in enumerate(s["cols"]):
+        with st.container(key=f"card_news{i}"):
+            md(ui.h3(nom(sym, s["infos"]), code(sym)))
+            art = _actualites(sym)
+            if not art:
+                md('<p class="ov-small">Aucune actualité disponible pour le moment.</p>')
+                continue
+            md("".join(f'<div class="ov-lg" style="border-bottom:1px solid #E4E9F1;padding:9px 0">'
+                       f'<a href="{ui.e(a["lien"])}" target="_blank" rel="noopener" style="color:#0A2540;font-weight:600;'
+                       f'text-decoration:none">{ui.e(a["titre"])}</a><span class="ov-mini">{ui.e(a["source"])} · '
+                       f'{ui.e(a["date"])}</span></div>' for a in art))
 
 
-# ---------------- Écran 8 : Méthode ----------------
+# ---------------- Écran : Méthode ----------------
 
 def page_methode():
-    ui.entete("Méthode", "Méthode et limites", "Les formules utilisées, expliquées simplement.")
+    entete("Méthode", "Méthode et limites", "Les formules utilisées, expliquées simplement.")
     b = ss.get("brut")
     periode = f"du {b['debut']:%d/%m/%Y} au {b['fin']:%d/%m/%Y}" if b else f"sur {ss.annees} ans"
-    st.markdown(ui.table(["Indicateur", "Calcul", "Ce qu'il dit"], [
-        ["Rendement quotidien", "Cours du jour ÷ cours de la veille − 1", "La variation d'un jour"],
-        ["Rendement annualisé", "Moyenne des rendements quotidiens × 252", "Ce que l'action rapporte par an"],
-        ["Volatilité", "Écart-type des rendements quotidiens × √252", "À quel point elle varie"],
-        ["Ratio de Sharpe", "(Rendement − taux sans risque) ÷ volatilité", "Le gain obtenu par point de risque"],
-        ["Risque du portefeuille", "√(w' Σ w), Σ = matrice de covariance × 252", "Tient compte des corrélations (diversification)"],
-        ["VaR 95 % à 1 jour", "Rendements triés ; rang = n × 5 % arrondi au supérieur ; valeur à ce rang", "19 jours sur 20, la perte ne dépasse pas ce niveau"],
-        ["Bêta", "Pente des rendements du portefeuille sur ceux de l'indice", "Sensibilité aux mouvements de l'indice"],
-        ["Tracking error", "Écart-type de (portefeuille − indice) × √252", "À quel point on s'écarte de l'indice"],
-        ["Ratio d'information", "Surperformance ÷ tracking error", "Si s'écarter de l'indice a payé"],
-    ]), unsafe_allow_html=True)
-    st.subheader("Paramètres")
-    st.markdown(ui.table(["Paramètre", "Valeur"], [
-        ["Source des données", SOURCE.nom],
-        ["Période", periode],
-        ["Cours", "Clôtures ajustées des dividendes et des divisions, converties en euros"],
-        ["Taux sans risque", f"{ui.num(ss.rf, 3)} % (€STR, BCE, {TAUX_DATE})"],
-        ["Plafond par action", f"{ss.plafond} % (jamais sous 100 % ÷ nombre d'actions)"],
-        ["Seuil de suggestion", f"{ui.num(ss.tol)} point de Sharpe"],
-        ["Optimisation", "scipy.optimize, méthode SLSQP (l'équivalent du Solveur GRG non linéaire d'Excel)"],
-    ]), unsafe_allow_html=True)
-    st.subheader("Limites")
-    st.markdown("""
-- **Le passé ne garantit pas l'avenir** : tout est mesuré sur l'historique récent.
-- **Biais rétrospectif** : les poids sont choisis et testés sur la même période, ce qui flatte les résultats.
-- **MSCI World** : être coté dans un pays développé ne veut pas dire faire partie de l'indice (environ 1 300 grandes et moyennes entreprises).
-- **Yahoo Finance** n'est pas une source officielle : gratuite et très utilisée, mais sans garantie de service.
-- **La VaR n'est pas la perte maximale** : elle dit où commencent les 5 % pires jours, pas jusqu'où ils vont.
-""")
+    with st.container(key="card_formules"):
+        md(ui.h3("Les formules"))
+        md(ui.table(["Indicateur", "Calcul", "Ce qu'il dit"], [
+            ["Rendement quotidien", "Cours du jour ÷ cours de la veille − 1", "La variation d'un jour"],
+            ["Rendement annualisé", "Moyenne des rendements quotidiens × 252", "Ce que l'action rapporte par an"],
+            ["Volatilité", "Écart-type des rendements quotidiens × √252", "À quel point elle varie"],
+            ["Ratio de Sharpe", "(Rendement − taux sans risque) ÷ volatilité", "Le gain obtenu par point de risque"],
+            ["Risque du portefeuille", "√(w' Σ w), Σ = matrice de covariance × 252", "Tient compte des corrélations"],
+            ["VaR 95 % à 1 jour", "Rendements triés ; rang = n × 5 % arrondi au supérieur", "19 jours sur 20, la perte ne dépasse pas ce niveau"],
+            ["Bêta", "Pente des rendements du portefeuille sur ceux de l'indice", "Sensibilité aux mouvements de l'indice"],
+            ["Tracking error", "Écart-type de (portefeuille − indice) × √252", "À quel point on s'écarte de l'indice"],
+            ["Ratio d'information", "Surperformance ÷ tracking error", "Si s'écarter de l'indice a payé"],
+        ], gras_premiere=True))
+    with st.container(key="card_params"):
+        md(ui.h3("Les paramètres"))
+        md(ui.table(["Paramètre", "Valeur"], [
+            ["Source des données", SOURCE.nom], ["Période", periode],
+            ["Cours", "Clôtures ajustées des dividendes et des divisions, converties en euros"],
+            ["Taux sans risque", f"{ui.num(ss.rf, 3)} % (€STR, BCE, {TAUX_DATE})"],
+            ["Plafond par action", f"{ss.plafond} % (jamais sous 100 % ÷ nombre d'actions)"],
+            ["Seuil de suggestion", f"{ui.num(ss.tol)} point de Sharpe"],
+            ["Optimisation", "scipy.optimize, méthode SLSQP (l'équivalent du Solveur GRG non linéaire d'Excel)"],
+        ], gras_premiere=True))
+    with st.container(key="card_limites"):
+        md(ui.h3("Les limites"))
+        md('<ul class="ov-small" style="margin:0;padding-left:18px">'
+           '<li><b>Le passé ne garantit pas l\'avenir</b> : tout est mesuré sur l\'historique récent.</li>'
+           '<li><b>Biais rétrospectif</b> : les poids sont choisis et testés sur la même période, ce qui flatte les résultats.</li>'
+           '<li><b>MSCI World</b> : être coté dans un pays développé ne veut pas dire faire partie de l\'indice.</li>'
+           '<li><b>Yahoo Finance</b> n\'est pas une source officielle : gratuite et très utilisée, mais sans garantie de service.</li>'
+           '<li><b>La VaR n\'est pas la perte maximale</b> : elle dit où commencent les 5 % pires jours, pas jusqu\'où ils vont.</li></ul>')
 
 
-# ---------------- Navigation ----------------
+# ---------------- Navigation (barre latérale de l'Orivest d'origine) ----------------
 
 P_SAISIE = st.Page(page_saisie, title="Saisie", url_path="saisie", default=True)
-P_ACTIONS = st.Page(page_actions, title="Vos actions", url_path="actions")
-P_COMBI = st.Page(page_combinaisons, title="Combinaisons", url_path="combinaisons")
-P_PROPOSITION = st.Page(page_proposition, title="Notre proposition", url_path="proposition")
-P_FRONTIERE = st.Page(page_frontiere, title="Frontière", url_path="frontiere")
-P_INDICE = st.Page(page_indice, title="Face à l'indice", url_path="indice")
+P_SYNTHESE = st.Page(page_synthese, title="Synthèse", url_path="synthese")
+P_ACTIONS = st.Page(page_actions, title="1. Vos actions", url_path="actions")
+P_COMBI = st.Page(page_combinaisons, title="2. Combinaisons", url_path="combinaisons")
+P_OPTI = st.Page(page_optimisation, title="3. Optimisation", url_path="optimisation")
+P_INDICE = st.Page(page_indice, title="4. Face à l'indice", url_path="indice")
 P_NEWS = st.Page(page_actualites, title="Actualités", url_path="actualites")
 P_METHODE = st.Page(page_methode, title="Méthode", url_path="methode")
+PAGES = [P_SAISIE, P_SYNTHESE, P_ACTIONS, P_COMBI, P_OPTI, P_INDICE, P_NEWS, P_METHODE]
 
-st.logo(os.path.join(ICI, "assets", "logo.svg"), size="large")
-
-nav = st.navigation({"Parcours": [P_SAISIE, P_ACTIONS, P_COMBI, P_PROPOSITION, P_FRONTIERE, P_INDICE],
-                     "Compléments": [P_NEWS, P_METHODE]}, position="sidebar")
+courant = st.navigation(PAGES, position="hidden")
 
 with st.sidebar:
+    md(f'<div class="ov-brand">{ui.LOGO}<div><div class="wm">ORIVEST</div><small>PRIVATE WEALTH</small></div></div>'
+       '<div class="ov-navlbl">Parcours du client</div><div style="height:10px"></div>')
+    for i, p in enumerate(PAGES):
+        with st.container(key="nav_actif" if p.title == courant.title else f"nav_{i}"):
+            st.page_link(p, label=p.title)
+    b = ss.get("brut")
+    sous = f"{ui.eur(b['montant'])} · plafond {ss.plafond} % par action" if b else f"plafond {ss.plafond} % par action"
+    md(f'<div class="ov-side"><div class="l">Objectif du client</div><div class="v">Le moins de risque pour un rendement '
+       f'élevé</div><div class="s">{ui.e(sous)}</div></div>')
     with st.expander("Paramètres"):
         st.number_input("Taux sans risque, €STR (%)", min_value=0.0, max_value=10.0, step=0.01, format="%.3f", key="rf")
         st.slider("Plafond par action (%)", min_value=10, max_value=100, step=5, key="plafond")
         st.number_input("Seuil de suggestion (Sharpe)", min_value=0.0, max_value=0.2, step=0.01, key="tol")
-        st.selectbox("Période (années)", [2, 3, 4, 5], key="annees",
-                     help="Relancez l'analyse après un changement de période.")
-    b = ss.get("brut")
-    if b:
-        st.caption(f"Yahoo Finance · {b['debut']:%d/%m/%Y} au {b['fin']:%d/%m/%Y}")
+        st.selectbox("Période (années)", [2, 3, 4, 5], key="annees", help="Relancez l'analyse après un changement de période.")
 
-nav.run()
+courant.run()
