@@ -145,6 +145,15 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 .ov-kpis { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:16px; margin:8px 0 20px; }
 .ov-kpi { background:#FFFFFF; border:1px solid #E4E9F1; border-radius:14px; padding:18px 18px 14px; min-width:0;
   box-shadow:0 1px 2px rgba(11,27,51,.04),0 6px 20px -12px rgba(11,27,51,.10); }
+.ov-kpi { border-top:4px solid #2155E6 !important; }
+.ov-kpi.bon { border-top-color:#0B8A4E !important; }
+.ov-kpi.moyen { border-top-color:#E8A317 !important; }
+.ov-kpi.alerte { border-top-color:#E5484D !important; }
+.ov-kpi.info { border-top-color:#2155E6 !important; }
+.ov-kleg { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:12px; color:#5A6A82; margin:-10px 0 18px; }
+.ov-kleg span { display:inline-flex; align-items:center; gap:7px; }
+.ov-kleg i { display:inline-block; width:18px; height:4px; border-radius:2px; }
+.ov-kleg i.bon { background:#0B8A4E; } .ov-kleg i.moyen { background:#E8A317; } .ov-kleg i.alerte { background:#E5484D; } .ov-kleg i.info { background:#2155E6; }
 .ov-kpi .top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
 .ov-kpi .k { font-size:12px; font-weight:600; color:#5A6A82; }
 .ov-kpi .v { font:600 29px var(--f-display); letter-spacing:-.03em; margin:8px 0 2px; font-variant-numeric:tabular-nums; color:#0A2540; }
@@ -281,16 +290,27 @@ def h3(titre, petit=""):
     return f'<div class="ov-h3"><span>{e(titre)}</span><small>{e(petit)}</small></div>'
 
 
-def kpis(items):
-    """items : dicts {k, v, c, x, bon} comme dans l'Orivest d'origine."""
+ETATS = {"bon": "Meilleur que l'indice", "moyen": "À surveiller", "alerte": "Alerte", "info": "Information"}
+
+
+def kpis(items, legende=False):
+    """items : dicts {k, v, c, x, etat} ; etat = bon / moyen / alerte / info (bandeau de couleur en haut de la carte).
+
+    Pour compatibilité : bon=True -> « bon », bon=False -> « moyen », absent -> « info ».
+    """
     cartes = []
     for it in items:
-        dot = "" if it.get("bon") is None else f'<span class="ov-dot {"up" if it["bon"] else "down"}"></span>'
-        cartes.append(f'<div class="ov-kpi"><div class="top"><span class="k">{e(it["k"])}</span>{dot}</div>'
+        etat = it.get("etat") or ("info" if it.get("bon") is None else ("bon" if it["bon"] else "moyen"))
+        cartes.append(f'<div class="ov-kpi {etat}" title="{e(ETATS[etat])}"><div class="top"><span class="k">{e(it["k"])}</span></div>'
                       f'<div class="v">{e(it["v"])}</div><div class="c">{e(it.get("c", ""))}</div>'
                       f'<div class="x">{e(it.get("x", ""))}</div></div>')
     style = f' style="grid-template-columns:repeat({len(cartes)},minmax(0,1fr))"' if len(cartes) < 5 else ""
-    return f'<div class="ov-kpis"{style}>' + "".join(cartes) + "</div>"
+    html_ = f'<div class="ov-kpis"{style}>' + "".join(cartes) + "</div>"
+    if legende:
+        html_ += ('<div class="ov-kleg"><span><i class="bon"></i>Meilleur que l\'indice</span><span><i class="moyen"></i>'
+                  'À surveiller</span><span><i class="alerte"></i>Alerte : au-delà de votre limite</span>'
+                  '<span><i class="info"></i>Information</span></div>')
+    return html_
 
 
 def kv(paires):

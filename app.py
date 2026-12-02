@@ -478,11 +478,14 @@ def page_synthese():
          "bon": x["sharpe"] >= fi["sharpe_indice"] if fi else None, "x": "Gain au-delà du placement sans risque, par point de risque pris."},
         {"k": "Tracking error", "v": ui.pct(fi["tracking_error"]) if fi else "–",
          "c": f"Ratio d'information : {ui.num(fi['ratio_information'])}" if fi else "",
-         "bon": fi["ratio_information"] >= 0 if fi else None, "x": f"À quel point le portefeuille s'écarte du {nomi}, par an."},
+         "etat": ("bon" if fi["ratio_information"] >= 0.5 else "moyen" if fi["ratio_information"] >= 0 else "alerte") if fi else "info",
+         "x": f"À quel point le portefeuille s'écarte du {nomi}, par an."},
         {"k": "VaR 95 % à 1 jour", "v": ui.pct(-x["var95"], 2),
          "c": f"soit {ui.eur(x['var_euros'])}" + (f" · {nomi} : {ui.pct(-fi['var_indice'], 2)}" if fi else ""),
-         "bon": x["var95"] <= fi["var_indice"] if fi else None, "x": "95 jours sur 100, la perte du jour ne dépasse pas ce niveau."},
-    ]))
+         "etat": "alerte" if b["perte"] and x["var_euros"] > b["perte"] else
+                 (("bon" if x["var95"] <= fi["var_indice"] else "moyen") if fi else "info"),
+         "x": "95 jours sur 100, la perte du jour ne dépasse pas ce niveau."},
+    ], legende=True))
 
     # Répartition et stratégies
     # Rangée 1 : Répartition | Stratégies ; rangée 2 : Le choix du portefeuille | Rendement/risque
@@ -810,11 +813,15 @@ def page_indice():
            f'<p class="ov-small" style="margin-top:8px">{ui.eur(m)} investis seraient devenus '
            f'{ui.eur(m * (1 + fi["perf_portefeuille"]))}, contre {ui.eur(m * (1 + fi["perf_indice"]))} dans l\'indice.</p>')
     md(ui.kpis([
-        {"k": "Tracking error", "v": ui.pct(fi["tracking_error"]), "x": "À quel point le portefeuille s'écarte de l'indice."},
-        {"k": "Surperformance", "v": ui.pct(fi["surperformance"], signe=True), "x": "Par an, en moyenne."},
-        {"k": "Ratio d'information", "v": ui.num(fi["ratio_information"]), "x": "S'écarter de l'indice a-t-il payé ?"},
-        {"k": "Bêta", "v": ui.num(fi["beta"]), "x": "Quand l'indice perd 1 %, ce que perd le portefeuille."},
-    ]))
+        {"k": "Tracking error", "v": ui.pct(fi["tracking_error"]), "etat": "info",
+         "x": "À quel point le portefeuille s'écarte de l'indice."},
+        {"k": "Surperformance", "v": ui.pct(fi["surperformance"], signe=True),
+         "etat": "bon" if fi["surperformance"] > 0 else "alerte", "x": "Par an, en moyenne."},
+        {"k": "Ratio d'information", "v": ui.num(fi["ratio_information"]),
+         "etat": "bon" if fi["ratio_information"] >= 0.5 else "moyen" if fi["ratio_information"] >= 0 else "alerte",
+         "x": "S'écarter de l'indice a-t-il payé ? Bon au-dessus de 0,5."},
+        {"k": "Bêta", "v": ui.num(fi["beta"]), "etat": "info", "x": "Quand l'indice perd 1 %, ce que perd le portefeuille."},
+    ], legende=True))
     with st.container(key="card_autres"):
         md(ui.h3("Et face aux autres indices ?", "Pour information"))
         lignes, cl = [], {}
