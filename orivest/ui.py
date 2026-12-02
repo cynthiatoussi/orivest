@@ -127,6 +127,9 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 [data-testid="stMain"] [data-testid="stHorizontalBlock"] { column-gap:18px; row-gap:18px; }
 .st-key-hero { margin-bottom:4px; }
 [class*="st-key-card"] [data-testid="stVerticalBlock"] { row-gap:10px; }
+/* Pied de carte : quand une carte est étirée à la hauteur de sa voisine, son dernier bloc (boutons de choix,
+   légende, chiffres clés) descend en bas de la carte au lieu de laisser un vide dessous. */
+[class*="st-key-card"] > :last-child { margin-top:auto; }
 /* Deux cartes côte à côte : même hauteur */
 [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-card"]):last-child { flex:1 1 auto; }
 [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] > [class*="st-key-card"] { height:100%; }

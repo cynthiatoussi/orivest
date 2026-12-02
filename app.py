@@ -555,14 +555,15 @@ def page_synthese():
         possibles = [y["cle"] for y in s["strategies"] if y["possible"]]
         if ss.get("w_strategie") not in possibles:
             ss.w_strategie = x["cle"]
-        champ(st.segmented_control, "Stratégie affichée", "strategie", options=possibles,
-              format_func=lambda k: COURT[k], selection_mode="single",
-              label_visibility="collapsed")
         if eq.get("identique"):
             md(ui.note(f"Avec {n_act} actions et un plafond de {ss.plafond} %, les poids sont imposés "
                        f"({ui.pct(1 / n_act)} chacune) : relevez le plafond dans les Paramètres pour laisser le Solveur choisir."
                        if ss.plafond / 100 <= 1 / n_act + 1e-9 else
                        "Ici, les poids optimaux sont les mêmes que l'équipondéré.", "info"))
+        # Le choix de la stratégie reste en bas de la carte (voir la règle CSS « pied de carte »)
+        champ(st.segmented_control, "Stratégie affichée", "strategie", options=possibles,
+              format_func=lambda k: COURT[k], selection_mode="single",
+              label_visibility="collapsed")
 
     # Deuxième rangée : les deux graphiques côte à côte, même largeur et même hauteur
     g2, d2 = st.columns(2, gap="medium")
@@ -577,13 +578,13 @@ def page_synthese():
                  "arrondi au-dessus)."))
         rp = x["valeur"].pct_change().dropna()
         var = x["var95"]
-        st.plotly_chart(fig_var(rp.values, var, H_RANGEE2 - 78), width="stretch", theme=None, config=ui.CONFIG)
-        md('<div class="ov-legend2"><span><i class="sq" style="background:#D2382C"></i>Les 5 % de pires jours</span>'
-           '<span><i class="sq" style="background:#9DB4E8"></i>Les 95 % autres jours</span>'
-           '<span><i class="dash" style="border-color:#0A2540"></i>Seuil de la VaR 95 %</span></div>')
+        st.plotly_chart(fig_var(rp.values, var, H_RANGEE2 - 36), width="stretch", theme=None, config=ui.CONFIG)
         pires = rp[rp < -var]
         jour = rp.idxmin()
-        md(ui.stats([("Jours sous la VaR", f"{len(pires)} sur {len(rp)}"),
+        # Légende et chiffres clés dans un seul bloc, posé en bas de la carte
+        md('<div class="ov-legend2"><span><i class="sq" style="background:#D2382C"></i>Les 5 % de pires jours</span>'
+           '<span><i class="sq" style="background:#9DB4E8"></i>Les 95 % autres jours</span>'
+           '<span><i class="dash" style="border-color:#0A2540"></i>Seuil de la VaR 95 %</span></div>' + ui.stats([("Jours sous la VaR", f"{len(pires)} sur {len(rp)}"),
                      ("Perte moyenne ces jours-là", ui.pct(pires.mean(), 2) if len(pires) else "–"),
                      (f"Pire jour, le {jour:%d/%m/%Y}", ui.pct(rp.min(), 2))]))
 
