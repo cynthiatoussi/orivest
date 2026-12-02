@@ -485,7 +485,7 @@ def page_synthese():
          "etat": "alerte" if b["perte"] and x["var_euros"] > b["perte"] else
                  (("bon" if x["var95"] <= fi["var_indice"] else "moyen") if fi else "info"),
          "x": "95 jours sur 100, la perte du jour ne dépasse pas ce niveau."},
-    ], legende=True))
+    ]))
 
     # Répartition et stratégies
     # Rangée 1 : Répartition | Stratégies ; rangée 2 : Le choix du portefeuille | Rendement/risque
@@ -821,7 +821,7 @@ def page_indice():
          "etat": "bon" if fi["ratio_information"] >= 0.5 else "moyen" if fi["ratio_information"] >= 0 else "alerte",
          "x": "S'écarter de l'indice a-t-il payé ? Bon au-dessus de 0,5."},
         {"k": "Bêta", "v": ui.num(fi["beta"]), "etat": "info", "x": "Quand l'indice perd 1 %, ce que perd le portefeuille."},
-    ], legende=True))
+    ]))
     with st.container(key="card_autres"):
         md(ui.h3("Et face aux autres indices ?", "Pour information"))
         lignes, cl = [], {}
