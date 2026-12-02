@@ -200,19 +200,28 @@ def enregistrer(s, nom_ptf):
     if any(p["signature"] == signature for p in lst):
         return False, "Ce portefeuille est déjà enregistré."
     fi = x["indice"]
-    prix_x = calculs.aligner({**{c: b["cours"][c] for c in s["cols"]}, "INDICE": ind["serie"]})
-    combis = [{"Taille": int(r["Taille"]), "Actions": ", ".join(nom(a_, infos) for a_ in r["Actions"]),
-               "Sharpe": float(r["Sharpe"]), "Rendement": float(r["Rendement"]), "Volatilité": float(r["Volatilité"]),
-               "Risque minimal": float(r["Risque minimal (meilleur de la taille)"])}
-              for _, r in s["combi"]["meilleures"].iterrows()]
+    toutes = list(s["R"].columns)
+    prix_x = calculs.aligner({**{c: b["cours"][c] for c in toutes}, "INDICE": ind["serie"]})
+    Rf = s["Rf"]
+    mu, S = (Rf.mean() * calculs.JOURS).values, (Rf.cov() * calculs.JOURS).values
+    plafond_eff = max(s["plafond"], 1 / len(s["cols"]))
+    combis = [{"Taille": int(r["Taille"]), "Actions": tuple(r["Actions"]), "Sharpe": float(r["Sharpe"]),
+               "Rendement": float(r["Rendement"]), "Volatilité": float(r["Volatilité"]),
+               "Risque minimal": float(r["Risque minimal"]), "Poids": {k: float(v) for k, v in r["Poids"].items()}}
+              for _, r in s["combi"]["toutes"].iterrows()]
     p = {
         "nom": (nom_ptf or "").strip() or f"Portefeuille {len(lst) + 1}", "signature": signature,
-        "enregistre_le": date.today().strftime("%d/%m/%Y"), "actions": [infos[c] for c in s["cols"]], "prix": prix_x,
-        "rf": s["rf"], "taux_date": TAUX_DATE, "plafond": max(s["plafond"], 1 / len(s["cols"])), "montant": b["montant"],
-        "perte": b["perte"], "indice_nom": INDICES[s["indice_cle"]]["nom"], "indice_code": ind["code"],
-        "indice_raison": s["raison_indice"], "strategie_nom": x["nom"], "strategie_cle": x["cle"], "poids": x["poids"],
+        "enregistre_le": date.today().strftime("%d/%m/%Y"),
+        "saisie": b["lignes"], "toutes": [{**infos[c], "pays_nom": nom_pays(infos[c]["pays"])} for c in toutes],
+        "selection": list(s["cols"]), "choix": s["choix"], "actions": [infos[c] for c in s["cols"]], "prix": prix_x,
+        "rf": s["rf"], "taux_date": TAUX_DATE, "plafond": plafond_eff, "plafond_saisi": s["plafond"],
+        "tolerance": s["combi"]["tolerance"], "montant": b["montant"], "perte": b["perte"],
+        "horizon": b["horizon"], "annees": ss.annees,
+        "indice_nom": INDICES[s["indice_cle"]]["nom"], "indice_code": ind["code"], "indice_raison": s["raison_indice"],
+        "indice_remplacement": s["remplacement"], "strategie_nom": x["nom"], "strategie_cle": x["cle"], "poids": x["poids"],
         "strategies": [{k: v for k, v in y.items() if k not in ("valeur", "indice")} for y in s["strategies"]],
-        "combinaisons": combis, "taille_suggeree": int(s["combi"]["suggestion"]["Taille"]),
+        "combis_toutes": combis, "taille_suggeree": int(s["combi"]["suggestion"]["Taille"]),
+        "frontiere": calculs.frontiere(mu, S, plafond_eff, 30).to_dict("records"),
         "resume": {"rendement": x["rendement"], "volatilite": x["volatilite"], "sharpe": x["sharpe"],
                    "var_euros": x["var_euros"], "te": fi["tracking_error"], "rend_indice": fi["rendement_indice"],
                    "vol_indice": fi["volatilite_indice"], "battu": x["rendement"] > fi["rendement_indice"],
