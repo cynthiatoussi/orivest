@@ -236,9 +236,31 @@ def enregistrer(s, nom_ptf):
     return True, f"« {p['nom']} » enregistré ({len(lst)}/{NB_PORTEFEUILLES}). Retrouvez-le dans l'onglet 5. Mes portefeuilles."
 
 
+def etat_depuis(p):
+    """Reconstitue l'état d'analyse d'un portefeuille enregistré avant l'ajout du bouton Ouvrir,
+    à partir de ce qu'il contient déjà (ISIN saisis, actions, cours en euros, paramètres). None si impossible."""
+    if not all(k in p for k in ("saisie", "toutes", "selection", "prix", "plafond_saisi", "annees")):
+        return None
+    prix = p["prix"]
+    cle = next((k for k, v in INDICES.items() if v["nom"] == p["indice_nom"]), None)
+    brut = {"lignes": p["saisie"], "acceptees": [{k: v for k, v in a.items() if k != "pays_nom"} for a in p["toutes"]],
+            "cours": {a["symbole"]: prix[a["symbole"]] for a in p["toutes"]},
+            "indices": {cle: {"serie": prix["INDICE"], "code": p["indice_code"]}} if cle else {},
+            "montant": p["montant"], "perte": p["perte"], "horizon": p.get("horizon", 5),
+            "debut": prix.index[0].date(), "fin": prix.index[-1].date()}
+    return {"brut": brut, "rf": round(p["rf"] * 100, 3), "plafond": int(round(p["plafond_saisi"] * 100)),
+            "annees": p["annees"], "ensemble": p["choix"], "strategie": p["strategie_cle"],
+            "isin_txt": "\n".join(l["ISIN"] for l in p["saisie"]), "montant": int(round(p["montant"])),
+            "perte": int(round(p["perte"])), "horizon": int(p.get("horizon", 5))}
+
+
 def ouvrir(i):
     """Remet l'application dans l'état où était le portefeuille enregistré n° i, puis ouvre la Synthèse."""
-    e = ss.portefeuilles[i]["etat"]
+    p = ss.portefeuilles[i]
+    e = p.get("etat") or etat_depuis(p)
+    if e is None:
+        return
+    p["etat"] = e
     ss.brut = e["brut"]
     for k in ("rf", "plafond", "annees", "strategie", "isin_txt", "montant", "perte", "horizon"):
         ss[k] = e[k]
@@ -945,7 +967,7 @@ def page_portefeuilles():
                    f'<span class="ov-mini">{ui.e(p["strategie_nom"])} · enregistré le {ui.e(p["enregistre_le"])}</span>'
                    f'</span></span></div>')
             with c0:
-                st.button("Ouvrir", key=f"open_{i}_{p['nom']}", width="stretch", on_click=ouvrir, args=(i,), disabled="etat" not in p,
+                st.button("Ouvrir", key=f"open_{i}_{p['nom']}", width="stretch", on_click=ouvrir, args=(i,), disabled="etat" not in p and etat_depuis(p) is None,
                           help="Revoir ce portefeuille dans la Synthèse et tous les autres écrans.")
             with c2:
                 fichier = "Orivest_" + "".join(ch if ch.isalnum() else "_" for ch in p["nom"]).strip("_") + ".xlsx"
