@@ -551,7 +551,7 @@ def page_synthese():
     g2, d2 = st.columns([0.92, 2.08], gap="medium")
     with d2, st.container(key="card_rr"):
         md(ui.h3("Rendement en fonction du risque", f"Annualisés, sur {ss.annees} ans"))
-        st.plotly_chart(fig_rr(s, 430), width="stretch", theme=None, config=ui.CONFIG)
+        st.plotly_chart(fig_rr(s, 313), width="stretch", theme=None, config=ui.CONFIG)
         md(legende_rr(s))
     with g2, st.container(key="card_choix"):
         md(ui.h3("Le choix du portefeuille"))
