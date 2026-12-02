@@ -159,6 +159,18 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 .ov-kpi .v { font:600 29px var(--f-display); letter-spacing:-.03em; margin:8px 0 2px; font-variant-numeric:tabular-nums; color:#0A2540; }
 .ov-kpi .c { font-size:12.5px; color:#5A6A82; font-variant-numeric:tabular-nums; }
 .ov-kpi .x { font-size:12px; color:#8794A8; margin-top:8px; line-height:1.4; }
+.ov-tip { position:relative; display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px;
+  margin-left:7px; border-radius:50%; border:1px solid #B9C4D6; color:#7A879B; font:600 10px/1 Georgia, serif;
+  font-style:italic; cursor:help; vertical-align:middle; flex:none; outline:none; }
+.ov-tip:hover, .ov-tip:focus { border-color:#2155E6; color:#2155E6; }
+.ov-tip .ov-bulle { display:none; position:absolute; z-index:50; top:calc(100% + 8px); left:50%; transform:translateX(-50%);
+  width:max-content; max-width:280px; padding:9px 11px; border-radius:9px; background:#0A2540; color:#FFFFFF;
+  font:400 12.5px/1.45 var(--f-body); font-style:normal; letter-spacing:0; text-transform:none;
+  text-align:left; white-space:normal; box-shadow:0 8px 24px rgba(10,37,64,.18); }
+.ov-tip:hover .ov-bulle, .ov-tip:focus .ov-bulle { display:block; }
+.ov-kpi .top .ov-tip .ov-bulle { left:auto; right:-8px; transform:none; }
+.ov-h3 .ov-tip .ov-bulle, .ov-title .ov-tip .ov-bulle { left:-8px; transform:none; }
+.ov-title .ov-tip { width:18px; height:18px; font-size:12px; margin-left:10px; }
 .ov-dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
 .ov-dot.up { background:#0B8A4E; } .ov-dot.down { background:#B26A00; }
 .ov-note { padding:10px 12px; border-radius:10px; font-size:12.5px; line-height:1.5; border:1px solid transparent; margin:4px 0 8px; }
@@ -286,8 +298,15 @@ def note(texte, genre="info"):
     return f'<div class="ov-note {genre}">{e(texte)}</div>'
 
 
-def h3(titre, petit=""):
-    return f'<div class="ov-h3"><span>{e(titre)}</span><small>{e(petit)}</small></div>'
+def aide(texte):
+    """Info-bulle : petit « i » cerclé, l'explication s'affiche au survol (ou au toucher sur mobile)."""
+    if not texte:
+        return ""
+    return f'<span class="ov-tip" tabindex="0" aria-label="{e(texte)}">i<span class="ov-bulle">{e(texte)}</span></span>'
+
+
+def h3(titre, petit="", aide_=None):
+    return f'<div class="ov-h3"><span>{e(titre)}{aide(aide_)}</span><small>{e(petit)}</small></div>'
 
 
 ETATS = {"bon": "Meilleur que l'indice", "moyen": "À surveiller", "alerte": "Alerte", "info": "Information"}
@@ -301,9 +320,8 @@ def kpis(items, legende=False):
     cartes = []
     for it in items:
         etat = it.get("etat") or ("info" if it.get("bon") is None else ("bon" if it["bon"] else "moyen"))
-        cartes.append(f'<div class="ov-kpi {etat}" title="{e(ETATS[etat])}"><div class="top"><span class="k">{e(it["k"])}</span></div>'
-                      f'<div class="v">{e(it["v"])}</div><div class="c">{e(it.get("c", ""))}</div>'
-                      f'<div class="x">{e(it.get("x", ""))}</div></div>')
+        cartes.append(f'<div class="ov-kpi {etat}"><div class="top"><span class="k">{e(it["k"])}</span>{aide((it.get("x") or "") + ("" if etat == "info" else f" ({ETATS[etat]})"))}</div>'
+                      f'<div class="v">{e(it["v"])}</div><div class="c">{e(it.get("c", ""))}</div></div>')
     style = f' style="grid-template-columns:repeat({len(cartes)},minmax(0,1fr))"' if len(cartes) < 5 else ""
     html_ = f'<div class="ov-kpis"{style}>' + "".join(cartes) + "</div>"
     if legende:
