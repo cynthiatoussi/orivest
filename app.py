@@ -435,7 +435,8 @@ def page_synthese():
     ]))
 
     # Répartition et stratégies
-    g, d = st.columns([0.9, 2], gap="medium")
+    # Colonne de gauche : Répartition puis Le choix du portefeuille ; à droite : Stratégies puis Rendement/risque
+    g, d = st.columns([0.92, 2.08], gap="medium")
     with g, st.container(key="card_rep"):
         md(ui.h3("Répartition", COURT[x["cle"]]))
         st.plotly_chart(fig_donut(s, coul), width="stretch", theme=None, config=ui.CONFIG)
@@ -488,13 +489,11 @@ def page_synthese():
                       f"{ui.pct(eq['volatilite'])}).")
         md(f'<p class="ov-small" style="margin-top:8px">{ui.e(texte)}</p>')
 
-    # Rendement / risque et choix du portefeuille
-    g, d = st.columns([1.65, 1], gap="medium")
-    with g, st.container(key="card_rr"):
+    with d, st.container(key="card_rr"):
         md(ui.h3("Rendement en fonction du risque", f"Annualisés, sur {ss.annees} ans"))
-        st.plotly_chart(fig_rr(s), width="stretch", theme=None, config=ui.CONFIG)
+        st.plotly_chart(fig_rr(s, 430), width="stretch", theme=None, config=ui.CONFIG)
         md(legende_rr(s))
-    with d, st.container(key="card_choix"):
+    with g, st.container(key="card_choix"):
         md(ui.h3("Le choix du portefeuille"))
         ens = (f"Notre suggestion ({len(s['cols'])} actions)" if s["choix"] == "suggestion"
                else f"Vos {len(s['cols'])} actions")
