@@ -472,8 +472,16 @@ def page_synthese():
               label_visibility="collapsed")
         eq = next(y for y in s["strategies"] if y["cle"] == "equi")
         rec = s["strategies"][0]
-        texte = (f"Objectif : le moins de risque possible pour un rendement élevé, soit le meilleur rapport gain/risque. "
-                 f"Le Solveur porte le Sharpe de {ui.num(eq['sharpe'])} (même poids partout) à {ui.num(rec['sharpe'])}.")
+        texte = "Objectif : le moins de risque possible pour un rendement élevé, soit le meilleur rapport gain/risque. "
+        n_act = len(rec["poids"])
+        if eq.get("identique"):
+            texte += (f"Avec {n_act} actions et un plafond de {ss.plafond} %, les poids sont imposés "
+                      f"({ui.pct(1 / n_act)} chacune) : les trois stratégies donnent le même portefeuille. "
+                      "Pour laisser le Solveur choisir, étudiez vos actions complètes (écran Combinaisons) "
+                      "ou relevez le plafond dans les Paramètres.") if ss.plafond / 100 <= 1 / n_act + 1e-9 else \
+                     "Ici, les poids optimaux sont les mêmes que l'équipondéré."
+        elif rec["sharpe"] > eq["sharpe"] + 0.005:
+            texte += f"Le Solveur porte le Sharpe de {ui.num(eq['sharpe'])} (même poids partout) à {ui.num(rec['sharpe'])}."
         if eq.get("dominee_par"):
             texte += (f" La répartition équipondérée est dominée : la recommandée rapporte plus ({ui.pct(rec['rendement'])} "
                       f"contre {ui.pct(eq['rendement'])}) avec moins de risque ({ui.pct(rec['volatilite'])} contre "

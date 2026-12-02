@@ -118,12 +118,17 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 .ov-hfoot .k { font-size:11.5px; color:#A9B8D0 !important; font-weight:600; }
 .ov-hfoot .v { font:600 16px var(--f-display); margin-top:4px; overflow-wrap:anywhere; color:#FFFFFF !important; }
 
+/* Cartes : espace régulier entre les blocs */
+[data-testid="stMain"] [data-testid="stVerticalBlock"] { row-gap:18px; }
+[data-testid="stMain"] [data-testid="stHorizontalBlock"] { column-gap:18px; row-gap:18px; }
+.st-key-hero { margin-bottom:4px; }
+[class*="st-key-card"] [data-testid="stVerticalBlock"] { row-gap:10px; }
 /* Cartes */
 [class*="st-key-card"] { background:#FFFFFF; border:1px solid #E4E9F1; border-radius:14px; padding:20px 22px !important;
   box-shadow:0 1px 2px rgba(11,27,51,.04),0 6px 20px -12px rgba(11,27,51,.10); }
 .ov-h3 { font:600 14px var(--f-display); color:#0A2540; letter-spacing:-.005em; display:flex; justify-content:space-between; gap:8px; align-items:baseline; margin-bottom:6px; }
 .ov-h3 small { font:500 12px var(--f-body); color:#5A6A82; }
-.ov-kpis { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:16px; margin:2px 0 4px; }
+.ov-kpis { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:16px; margin:8px 0 20px; }
 .ov-kpi { background:#FFFFFF; border:1px solid #E4E9F1; border-radius:14px; padding:18px 18px 14px; min-width:0;
   box-shadow:0 1px 2px rgba(11,27,51,.04),0 6px 20px -12px rgba(11,27,51,.10); }
 .ov-kpi .top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
