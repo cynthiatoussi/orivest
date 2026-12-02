@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from orivest import calculs, donnees, ui
+from orivest import calculs, donnees, excel, ui
 from orivest.marches import INDICES, choisir_indice, nom_pays
 
 st.set_page_config(page_title="Orivest", layout="wide", initial_sidebar_state="expanded")
@@ -66,9 +66,10 @@ class SourceCache:
 
 ss.setdefault("rf", 2.442)
 ss.setdefault("plafond", 40)
-ss.setdefault("tol", 0.02)
+ss.tol = 0.02  # seuil de suggestion fixe (expliqué dans l'écran Méthode)
 ss.setdefault("annees", 3)
 ss.setdefault("strategie", "sharpe")
+ss.setdefault("portefeuilles", [])
 for _k, _v in {"isin_txt": "", "montant": 100000, "perte": 1500, "horizon": 5}.items():
     ss.setdefault(_k, _v)
 
@@ -179,6 +180,46 @@ def afficher_alertes(s):
                                       s["combi"] if s["choix"] == "vos" else None,
                                       {k: v["nom"] for k, v in s["infos"].items()}):
         md(ui.note(msg, genre))
+
+
+# ---------------- Enregistrement des portefeuilles (5 au maximum) ----------------
+
+NB_PORTEFEUILLES = 5
+
+
+def enregistrer(s, nom_ptf):
+    """Enregistre le portefeuille affiché (actions, stratégie, résultats) et prépare son classeur Excel."""
+    lst = ss.portefeuilles
+    x, b, infos, ind = s["choisie"], s["b"], s["infos"], s["indice"]
+    if len(lst) >= NB_PORTEFEUILLES:
+        return False, f"{NB_PORTEFEUILLES} portefeuilles au maximum : supprimez-en un pour en enregistrer un nouveau."
+    if ind is None:
+        return False, "Indice de référence indisponible : impossible d'enregistrer ce portefeuille pour le moment."
+    signature = (tuple(s["cols"]), x["cle"], ss.plafond, round(b["montant"]))
+    if any(p["signature"] == signature for p in lst):
+        return False, "Ce portefeuille est déjà enregistré."
+    fi = x["indice"]
+    prix_x = calculs.aligner({**{c: b["cours"][c] for c in s["cols"]}, "INDICE": ind["serie"]})
+    combis = [{"Taille": int(r["Taille"]), "Actions": ", ".join(nom(a_, infos) for a_ in r["Actions"]),
+               "Sharpe": float(r["Sharpe"]), "Rendement": float(r["Rendement"]), "Volatilité": float(r["Volatilité"]),
+               "Risque minimal": float(r["Risque minimal (meilleur de la taille)"])}
+              for _, r in s["combi"]["meilleures"].iterrows()]
+    p = {
+        "nom": (nom_ptf or "").strip() or f"Portefeuille {len(lst) + 1}", "signature": signature,
+        "enregistre_le": date.today().strftime("%d/%m/%Y"), "actions": [infos[c] for c in s["cols"]], "prix": prix_x,
+        "rf": s["rf"], "taux_date": TAUX_DATE, "plafond": max(s["plafond"], 1 / len(s["cols"])), "montant": b["montant"],
+        "perte": b["perte"], "indice_nom": INDICES[s["indice_cle"]]["nom"], "indice_code": ind["code"],
+        "indice_raison": s["raison_indice"], "strategie_nom": x["nom"], "strategie_cle": x["cle"], "poids": x["poids"],
+        "strategies": [{k: v for k, v in y.items() if k not in ("valeur", "indice")} for y in s["strategies"]],
+        "combinaisons": combis, "taille_suggeree": int(s["combi"]["suggestion"]["Taille"]),
+        "resume": {"rendement": x["rendement"], "volatilite": x["volatilite"], "sharpe": x["sharpe"],
+                   "var_euros": x["var_euros"], "te": fi["tracking_error"], "rend_indice": fi["rendement_indice"],
+                   "vol_indice": fi["volatilite_indice"], "battu": x["rendement"] > fi["rendement_indice"],
+                   "valeur_finale": b["montant"] * x["valeur"].iloc[-1]},
+    }
+    p["excel"] = excel.classeur(p)
+    lst.append(p)
+    return True, f"« {p['nom']} » enregistré ({len(lst)}/{NB_PORTEFEUILLES}). Retrouvez-le dans l'onglet 5. Mes portefeuilles."
 
 
 # ---------------- Graphiques ----------------
@@ -378,9 +419,18 @@ def page_saisie():
 
 def page_synthese():
     s = etat()
-    entete("Synthèse")
+    c1, c2 = st.columns([3.2, 1.3], vertical_alignment="center")
+    with c1:
+        entete("Synthèse")
     if s is None:
         return besoin_analyse()
+    with c2:
+        if st.button("Enregistrer ce portefeuille", key="enr_synthese", help=f"{len(ss.portefeuilles)}/{NB_PORTEFEUILLES} enregistrés",
+                     width="stretch", disabled=len(ss.portefeuilles) >= NB_PORTEFEUILLES):
+            ok, msg = enregistrer(s, "")
+            st.toast(msg)
+            if ok:
+                st.rerun()
     x, b, infos = s["choisie"], s["b"], s["infos"]
     m, fi = b["montant"], s["choisie"].get("indice")
     nomi = INDICES[s["indice_cle"]]["nom"]
@@ -435,7 +485,7 @@ def page_synthese():
     ]))
 
     # Répartition et stratégies
-    # Colonne de gauche : Répartition puis Le choix du portefeuille ; à droite : Stratégies puis Rendement/risque
+    # Rangée 1 : Répartition | Stratégies ; rangée 2 : Le choix du portefeuille | Rendement/risque
     g, d = st.columns([0.92, 2.08], gap="medium")
     with g, st.container(key="card_rep"):
         md(ui.h3("Répartition", COURT[x["cle"]]))
@@ -489,11 +539,13 @@ def page_synthese():
                       f"{ui.pct(eq['volatilite'])}).")
         md(f'<p class="ov-small" style="margin-top:8px">{ui.e(texte)}</p>')
 
-    with d, st.container(key="card_rr"):
+    # Deuxième rangée, mêmes largeurs que la première : les cartes côte à côte ont la même hauteur
+    g2, d2 = st.columns([0.92, 2.08], gap="medium")
+    with d2, st.container(key="card_rr"):
         md(ui.h3("Rendement en fonction du risque", f"Annualisés, sur {ss.annees} ans"))
         st.plotly_chart(fig_rr(s, 430), width="stretch", theme=None, config=ui.CONFIG)
         md(legende_rr(s))
-    with g, st.container(key="card_choix"):
+    with g2, st.container(key="card_choix"):
         md(ui.h3("Le choix du portefeuille"))
         ens = (f"Notre suggestion ({len(s['cols'])} actions)" if s["choix"] == "suggestion"
                else f"Vos {len(s['cols'])} actions")
@@ -782,6 +834,98 @@ def page_indice():
            'les autres sont donnés pour information.</p>')
 
 
+# ---------------- Écran : Mes portefeuilles ----------------
+
+def page_portefeuilles():
+    entete("5. Mes portefeuilles", "Mes portefeuilles",
+           f"Enregistrez jusqu'à {NB_PORTEFEUILLES} portefeuilles après le choix des actions et l'optimisation, "
+           "comparez-les, puis téléchargez le classeur Excel complet de chacun.")
+    s = etat()
+    lst = ss.portefeuilles
+    with st.container(key="card_enr"):
+        md(ui.h3("Enregistrer le portefeuille affiché", f"{len(lst)}/{NB_PORTEFEUILLES} enregistrés"))
+        if s is None:
+            md('<p class="ov-small">Faites d\'abord une analyse dans l\'écran Saisie.</p>')
+        else:
+            x = s["choisie"]
+            md(f'<p class="ov-small">{ui.e(", ".join(nom(c, s["infos"]) for c in s["cols"]))} · stratégie « '
+               f'{ui.e(x["nom"])} » · plafond {ss.plafond} % · {ui.eur(s["b"]["montant"])}</p>')
+            c1, c2 = st.columns([2.2, 1], vertical_alignment="bottom")
+            with c1:
+                nom_ptf = st.text_input("Nom du portefeuille", value=f"Portefeuille {len(lst) + 1}", key="nom_ptf")
+            with c2:
+                if st.button("Enregistrer", type="primary", key="enr_page", width="stretch",
+                             disabled=len(lst) >= NB_PORTEFEUILLES):
+                    ok, msg = enregistrer(s, nom_ptf)
+                    st.toast(msg)
+                    if ok:
+                        st.rerun()
+    if not lst:
+        md(ui.note("Aucun portefeuille enregistré pour l'instant. Après une analyse, cliquez sur « Enregistrer ce "
+                   "portefeuille » dans la Synthèse ou ici.", "info"))
+        return
+    with st.container(key="card_compare"):
+        md(ui.h3("Comparaison des portefeuilles", "Stratégie retenue de chacun"))
+        meilleur = max(range(len(lst)), key=lambda i: lst[i]["resume"]["sharpe"])
+        lignes = []
+        for p in lst:
+            r = p["resume"]
+            lignes.append([p["nom"], ", ".join(a["symbole"].split(".")[0] for a in p["actions"]), p["strategie_nom"],
+                           ui.pct(r["rendement"]), ui.pct(r["volatilite"]), ui.num(r["sharpe"]), ui.eur(r["var_euros"]),
+                           p["indice_nom"], ui.pill("Battu", "pos") if r["battu"] else ui.pill("Non battu", "neg")])
+        md(ui.table(["Portefeuille", "Actions", "Stratégie", "Rendement", "Volatilité", "Sharpe", "VaR 95 %", "Indice", ""],
+                    lignes, num_cols={3, 4, 5, 6}, classes_lignes={meilleur: "rec"}, gras_premiere=True))
+        md(f'<p class="ov-small" style="margin-top:8px">En bleu : le meilleur rapport rendement/risque parmi vos '
+           f'portefeuilles (« {ui.e(lst[meilleur]["nom"])} »).</p>')
+    with st.container(key="card_nuage"):
+        md(ui.h3("Vos portefeuilles sur le même graphique", "Rendement et risque annualisés"))
+        fig = go.Figure()
+        for i, p in enumerate(lst):
+            r = p["resume"]
+            fig.add_trace(go.Scatter(x=[r["volatilite"]], y=[r["rendement"]], mode="markers+text", text=[p["nom"]],
+                                     textposition=["top center", "bottom center", "middle right", "middle left", "top right"][i % 5], textfont=dict(size=11, color=ui.C["navy"]),
+                                     marker=dict(size=14, symbol="diamond", color=ui.SERIES[i % len(ui.SERIES)],
+                                                 line=dict(color="#FFFFFF", width=1.5)),
+                                     hovertemplate=ui.e(p["nom"]) + "<br>Risque %{x:.1%} · Rendement %{y:.1%}<extra></extra>"))
+        vus = set()
+        for p in lst:
+            if p["indice_nom"] not in vus:
+                vus.add(p["indice_nom"])
+                r = p["resume"]
+                fig.add_trace(go.Scatter(x=[r["vol_indice"]], y=[r["rend_indice"]], mode="markers+text", text=[p["indice_nom"]],
+                                         textposition="bottom center", textfont=dict(size=11, color=ui.C["gris"]),
+                                         marker=dict(size=10, symbol="square", color=ui.C["indice"]),
+                                         hovertemplate=p["indice_nom"] + "<br>Risque %{x:.1%} · Rendement %{y:.1%}<extra></extra>"))
+        ui.style_clair(fig, 380)
+        xs = [p["resume"]["volatilite"] for p in lst] + [p["resume"]["vol_indice"] for p in lst]
+        ys = [p["resume"]["rendement"] for p in lst] + [p["resume"]["rend_indice"] for p in lst]
+        fig.update_xaxes(tickformat=".0%", range=[0, max(xs) * 1.25], title=dict(text="Risque (volatilité annualisée)", font=dict(size=12)))
+        fig.update_yaxes(tickformat=".0%", range=[min(0, min(ys)) - 0.03, max(ys) * 1.25 + 0.02],
+                         title=dict(text="Rendement annualisé", font=dict(size=12)))
+        st.plotly_chart(fig, width="stretch", theme=None, config=ui.CONFIG)
+    with st.container(key="card_excel"):
+        md(ui.h3("Classeurs Excel", "Toutes les étapes en formules, Solveur prêt à relancer"))
+        for i, p in enumerate(list(lst)):
+            c1, c2, c3 = st.columns([3, 1.3, 0.8], vertical_alignment="center")
+            with c1:
+                md(f'<div class="ov-lg" style="padding:4px 0"><span class="nm"><i style="background:'
+                   f'{ui.SERIES[i % len(ui.SERIES)]}"></i><span><b>{ui.e(p["nom"])}</b> · '
+                   f'<span class="ov-mini">{ui.e(p["strategie_nom"])} · enregistré le {ui.e(p["enregistre_le"])}</span>'
+                   f'</span></span></div>')
+            with c2:
+                fichier = "Orivest_" + "".join(ch if ch.isalnum() else "_" for ch in p["nom"]).strip("_") + ".xlsx"
+                st.download_button("Télécharger l'Excel", data=p["excel"], file_name=fichier, key=f"dl_{i}_{p['nom']}",
+                                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
+            with c3:
+                if st.button("Supprimer", key=f"del_{i}_{p['nom']}", width="stretch"):
+                    lst.pop(i)
+                    st.rerun()
+        md('<p class="ov-small" style="margin-top:6px">Le classeur contient : Synthèse, Paramètres, Données, Rendements, '
+           'Statistiques, Optimisation (Solveur), Combinaisons et Suivi face à l\'indice. Les portefeuilles enregistrés '
+           'restent disponibles tant que l\'application est ouverte dans votre navigateur : téléchargez leurs classeurs '
+           'avant de la fermer.</p>')
+
+
 # ---------------- Écran : Actualités ----------------
 
 def page_actualites():
@@ -828,7 +972,8 @@ def page_methode():
             ["Cours", "Clôtures ajustées des dividendes et des divisions, converties en euros"],
             ["Taux sans risque", f"{ui.num(ss.rf, 3)} % (€STR, BCE, {TAUX_DATE})"],
             ["Plafond par action", f"{ss.plafond} % (jamais sous 100 % ÷ nombre d'actions)"],
-            ["Seuil de suggestion", f"{ui.num(ss.tol)} point de Sharpe"],
+            ["Seuil de suggestion", f"{ui.num(ss.tol)} point de Sharpe (fixe) : on propose moins d'actions si le "
+             "meilleur Sharpe avec moins d'actions est à moins de 0,02 du meilleur possible"],
             ["Optimisation", "scipy.optimize, méthode SLSQP (l'équivalent du Solveur GRG non linéaire d'Excel)"],
         ], gras_premiere=True))
     with st.container(key="card_limites"):
@@ -849,9 +994,10 @@ P_ACTIONS = st.Page(page_actions, title="1. Vos actions", url_path="actions")
 P_COMBI = st.Page(page_combinaisons, title="2. Combinaisons", url_path="combinaisons")
 P_OPTI = st.Page(page_optimisation, title="3. Optimisation", url_path="optimisation")
 P_INDICE = st.Page(page_indice, title="4. Face à l'indice", url_path="indice")
+P_PTF = st.Page(page_portefeuilles, title="5. Mes portefeuilles", url_path="portefeuilles")
 P_NEWS = st.Page(page_actualites, title="Actualités", url_path="actualites")
 P_METHODE = st.Page(page_methode, title="Méthode", url_path="methode")
-PAGES = [P_SAISIE, P_SYNTHESE, P_ACTIONS, P_COMBI, P_OPTI, P_INDICE, P_NEWS, P_METHODE]
+PAGES = [P_SAISIE, P_SYNTHESE, P_ACTIONS, P_COMBI, P_OPTI, P_INDICE, P_PTF, P_NEWS, P_METHODE]
 
 courant = st.navigation(PAGES, position="hidden")
 
@@ -865,7 +1011,6 @@ with st.sidebar:
     with st.expander("Paramètres"):
         st.number_input("Taux sans risque, €STR (%)", min_value=0.0, max_value=10.0, step=0.01, format="%.3f", key="rf")
         st.slider("Plafond par action (%)", min_value=10, max_value=100, step=5, key="plafond")
-        st.number_input("Seuil de suggestion (Sharpe)", min_value=0.0, max_value=0.2, step=0.01, key="tol")
         st.selectbox("Période (années)", [2, 3, 4, 5], key="annees", help="Relancez l'analyse après un changement de période.")
     b = ss.get("brut")
     sous = f"{ui.eur(b['montant'])} · plafond {ss.plafond} % par action" if b else f"plafond {ss.plafond} % par action"

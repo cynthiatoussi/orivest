@@ -58,6 +58,9 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 [data-testid="stMain"] [data-testid="stExpander"] summary, [data-testid="stMain"] [data-testid="stExpander"] summary * { color:#0A2540 !important; font-weight:600; }
 [data-testid="stMain"] [data-testid="stPageLink"] a p { color:#2155E6 !important; font-weight:700; font-size:13px; }
 [data-testid="stMain"] [data-testid="stSpinner"] * { color:#0B1B33 !important; }
+[data-testid="stMain"] [data-testid="stDownloadButton"] button { background:#0A2540 !important; border:1px solid #0A2540 !important; border-radius:10px; }
+[data-testid="stMain"] [data-testid="stDownloadButton"] button * { color:#FFFFFF !important; font-weight:600; }
+[data-testid="stMain"] button:disabled, [data-testid="stMain"] button:disabled * { opacity:.55; }
 
 /* Barre latérale blanche, comme l'Orivest d'origine */
 [data-testid="stSidebar"] { background:#FFFFFF !important; border-right:1px solid #E4E9F1; }
@@ -197,6 +200,7 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 .ov-wbar { display:flex; height:8px; border-radius:5px; overflow:hidden; background:#EEF2F8; min-width:84px; }
 .st-key-card_strat .ov-table th { font-size:10.5px; }
 .st-key-card_strat .ov-table td { padding:10px 8px; }
+.st-key-card_compare .ov-table td:nth-child(8) { white-space:nowrap; }
 .ov-cell b { color:#0A2540; } .ov-cell .ov-pill { margin-left:6px; vertical-align:1px; }
 .ov-wbar span { display:block; height:100%; }
 .ov-pillsrc { display:inline-flex; font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:999px; background:#E5F5EC; color:#0B8A4E !important; }
