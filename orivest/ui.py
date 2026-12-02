@@ -123,6 +123,16 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 [data-testid="stMain"] [data-testid="stHorizontalBlock"] { column-gap:18px; row-gap:18px; }
 .st-key-hero { margin-bottom:4px; }
 [class*="st-key-card"] [data-testid="stVerticalBlock"] { row-gap:10px; }
+/* Deux cartes côte à côte : même hauteur */
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-card"]) { flex:1 1 auto; }
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] > [class*="st-key-card"] { height:100%; }
+/* Barre latérale : la carte « Objectif du client » en bas, comme l'Orivest d'origine */
+[data-testid="stSidebarContent"] { display:flex; flex-direction:column; }
+[data-testid="stSidebarUserContent"] { flex:1 1 auto; display:flex; flex-direction:column; padding-bottom:22px !important; }
+[data-testid="stSidebarUserContent"] > div { flex:1 1 auto; display:flex; flex-direction:column; }
+[data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] { flex:1 1 auto; }
+[data-testid="stSidebarUserContent"] [data-testid="stLayoutWrapper"]:has(> .st-key-side_bas) { margin-top:auto; }
+.st-key-side_bas .ov-side { margin:0; }
 /* Cartes */
 [class*="st-key-card"] { background:#FFFFFF; border:1px solid #E4E9F1; border-radius:14px; padding:20px 22px !important;
   box-shadow:0 1px 2px rgba(11,27,51,.04),0 6px 20px -12px rgba(11,27,51,.10); }

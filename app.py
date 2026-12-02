@@ -862,14 +862,16 @@ with st.sidebar:
     for i, p in enumerate(PAGES):
         with st.container(key="nav_actif" if p.title == courant.title else f"nav_{i}"):
             st.page_link(p, label=p.title)
-    b = ss.get("brut")
-    sous = f"{ui.eur(b['montant'])} · plafond {ss.plafond} % par action" if b else f"plafond {ss.plafond} % par action"
-    md(f'<div class="ov-side"><div class="l">Objectif du client</div><div class="v">Le moins de risque pour un rendement '
-       f'élevé</div><div class="s">{ui.e(sous)}</div></div>')
+    md('<div style="height:14px"></div>')
     with st.expander("Paramètres"):
         st.number_input("Taux sans risque, €STR (%)", min_value=0.0, max_value=10.0, step=0.01, format="%.3f", key="rf")
         st.slider("Plafond par action (%)", min_value=10, max_value=100, step=5, key="plafond")
         st.number_input("Seuil de suggestion (Sharpe)", min_value=0.0, max_value=0.2, step=0.01, key="tol")
         st.selectbox("Période (années)", [2, 3, 4, 5], key="annees", help="Relancez l'analyse après un changement de période.")
+    b = ss.get("brut")
+    sous = f"{ui.eur(b['montant'])} · plafond {ss.plafond} % par action" if b else f"plafond {ss.plafond} % par action"
+    with st.container(key="side_bas"):
+        md(f'<div class="ov-side"><div class="l">Objectif du client</div><div class="v">Le moins de risque pour un '
+           f'rendement élevé</div><div class="s">{ui.e(sous)}</div></div>')
 
 courant.run()
