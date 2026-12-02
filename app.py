@@ -227,9 +227,30 @@ def enregistrer(s, nom_ptf):
                    "vol_indice": fi["volatilite_indice"], "battu": x["rendement"] > fi["rendement_indice"],
                    "valeur_finale": b["montant"] * x["valeur"].iloc[-1]},
     }
+    # Tout ce qu'il faut pour rouvrir ce portefeuille plus tard (écran Mes portefeuilles, bouton Ouvrir)
+    p["etat"] = {"brut": b, "rf": ss.rf, "plafond": ss.plafond, "annees": ss.annees, "ensemble": s["choix"],
+                 "strategie": x["cle"], "isin_txt": ss.isin_txt, "montant": ss.montant, "perte": ss.perte,
+                 "horizon": ss.horizon}
     p["excel"] = excel.classeur(p)
     lst.append(p)
     return True, f"« {p['nom']} » enregistré ({len(lst)}/{NB_PORTEFEUILLES}). Retrouvez-le dans l'onglet 5. Mes portefeuilles."
+
+
+def ouvrir(i):
+    """Remet l'application dans l'état où était le portefeuille enregistré n° i, puis ouvre la Synthèse."""
+    e = ss.portefeuilles[i]["etat"]
+    ss.brut = e["brut"]
+    for k in ("rf", "plafond", "annees", "strategie", "isin_txt", "montant", "perte", "horizon"):
+        ss[k] = e[k]
+        ss["w_" + k] = e[k]
+    ss.ensemble = e["ensemble"]
+    ss.aller_synthese = True
+
+
+def portefeuille_affiche(s):
+    """Nom du portefeuille enregistré qui correspond exactement à ce qui est affiché, sinon None."""
+    sig = (tuple(s["cols"]), s["choisie"]["cle"], ss.plafond, round(s["b"]["montant"]))
+    return next((p for p in ss.portefeuilles if p["signature"] == sig), None)
 
 
 # ---------------- Graphiques ----------------
@@ -440,8 +461,11 @@ def page_synthese():
         entete("Synthèse")
     if s is None:
         return besoin_analyse()
+    deja = portefeuille_affiche(s)
     with c2:
-        if st.button("Enregistrer ce portefeuille", key="enr_synthese", help=f"{len(ss.portefeuilles)}/{NB_PORTEFEUILLES} enregistrés",
+        if deja:  # ce portefeuille est déjà enregistré (ou vient d'être rouvert) : on affiche son nom
+            md(f'<div style="text-align:right">{ui.pill("Portefeuille enregistré : " + deja["nom"], "calm")}</div>')
+        elif st.button("Enregistrer ce portefeuille", key="enr_synthese", help=f"{len(ss.portefeuilles)}/{NB_PORTEFEUILLES} enregistrés",
                      width="stretch", disabled=len(ss.portefeuilles) >= NB_PORTEFEUILLES):
             ok, msg = enregistrer(s, "")
             st.toast(msg)
@@ -841,6 +865,8 @@ def page_indice():
 # ---------------- Écran : Mes portefeuilles ----------------
 
 def page_portefeuilles():
+    if ss.pop("aller_synthese", False):  # bouton « Ouvrir » : on montre le portefeuille rouvert dans la Synthèse
+        st.switch_page(P_SYNTHESE)
     entete("5. Mes portefeuilles", "Mes portefeuilles",
            f"Enregistrez jusqu'à {NB_PORTEFEUILLES} portefeuilles après le choix des actions et l'optimisation, "
            "comparez-les, puis téléchargez le classeur Excel complet de chacun.")
@@ -907,16 +933,20 @@ def page_portefeuilles():
                          title=dict(text="Rendement annualisé", font=dict(size=12)))
         st.plotly_chart(fig, width="stretch", theme=None, config=ui.CONFIG)
     with st.container(key="card_excel"):
-        md(ui.h3("Classeurs Excel", "Toutes les étapes en formules, Solveur prêt à relancer",
-                 "Le classeur contient : Synthèse, Paramètres, Données, Rendements, Statistiques, Optimisation (Solveur), "
-                 "Combinaisons et Suivi face à l'indice."))
+        md(ui.h3("Vos portefeuilles", "Ouvrir, télécharger l'Excel ou supprimer",
+                 "Ouvrir : revoir le portefeuille dans la Synthèse et tous les écrans. Le classeur Excel suit les étapes dans "
+                 "l'ordre : Saisie, Paramètres, Cours, Rendements, Statistiques, Matrices, Combinaisons, Solveur, "
+                 "Stratégies, Frontière, Face à l'indice, Synthèse et Méthode."))
         for i, p in enumerate(list(lst)):
-            c1, c2, c3 = st.columns([3, 1.3, 0.8], vertical_alignment="center")
+            c1, c0, c2, c3 = st.columns([3, 0.8, 1.3, 0.8], vertical_alignment="center")
             with c1:
                 md(f'<div class="ov-lg" style="padding:4px 0"><span class="nm"><i style="background:'
                    f'{ui.SERIES[i % len(ui.SERIES)]}"></i><span><b>{ui.e(p["nom"])}</b> · '
                    f'<span class="ov-mini">{ui.e(p["strategie_nom"])} · enregistré le {ui.e(p["enregistre_le"])}</span>'
                    f'</span></span></div>')
+            with c0:
+                st.button("Ouvrir", key=f"open_{i}_{p['nom']}", width="stretch", on_click=ouvrir, args=(i,), disabled="etat" not in p,
+                          help="Revoir ce portefeuille dans la Synthèse et tous les autres écrans.")
             with c2:
                 fichier = "Orivest_" + "".join(ch if ch.isalnum() else "_" for ch in p["nom"]).strip("_") + ".xlsx"
                 st.download_button("Télécharger l'Excel", data=p["excel"], file_name=fichier, key=f"dl_{i}_{p['nom']}",
