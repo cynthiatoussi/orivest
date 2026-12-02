@@ -16,6 +16,7 @@ st.markdown(ui.CSS, unsafe_allow_html=True)
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 DEMO = os.environ.get("ORIVEST_DEMO") == "1"
+H_RANGEE2 = 330  # hauteur des deux graphiques de la 2e rangée de la Synthèse
 EXEMPLE = "FR0010208488\nFR0000120628\nFR0000121972\nFR0000121667"
 TAUX_DATE = "18/11/2026"
 ss = st.session_state
@@ -331,13 +332,13 @@ def legende_rr(s):
         if x["possible"] and not x.get("identique"):
             c = {"sharpe": ui.C["navy"], "tp": ui.C["teal"], "equi": ui.C["indice"]}[x["cle"]]
             items.append(f'<span><i class="sq" style="background:{c};transform:rotate(45deg);width:9px;height:9px"></i>'
-                         f'{ui.e(x["nom"])}</span>')
+                         f'{ui.e(COURT[x["cle"]] if x["cle"] != "sharpe" else "Recommandé")}</span>')
     items.append(f'<span><i class="ln" style="background:{ui.C["navy"]}"></i>Frontière efficiente</span>')
-    items.append('<span><i class="dash"></i>Droite depuis le taux sans risque</span>')
+    items.append('<span><i class="dash"></i>Droite du taux sans risque</span>')
     return '<div class="ov-legend2">' + "".join(items) + "</div>"
 
 
-def fig_var(rp, var):
+def fig_var(rp, var, hauteur=290):
     pas = 0.0025
     lo, hi = math.floor(rp.min() / pas) * pas, math.ceil(rp.max() / pas) * pas
     bords = np.arange(lo, hi + pas / 2, pas)
@@ -350,7 +351,7 @@ def fig_var(rp, var):
     fig.add_shape(type="line", x0=-var, x1=-var, y0=0, y1=1, yref="paper", line=dict(color=ui.C["navy"], width=1.5, dash="dash"))
     fig.add_annotation(x=-var, y=1, yref="paper", text=f"<b>VaR 95 % : {ui.pct(-var, 2)}</b>", showarrow=False,
                        xanchor="right", xshift=-6, font=dict(size=11, color=ui.C["navy"]))
-    ui.style_clair(fig, 290)
+    ui.style_clair(fig, hauteur)
     fig.update_layout(bargap=0)
     fig.update_xaxes(tickformat=".0%", title=dict(text="Rendement du jour", font=dict(size=12)))
     fig.update_yaxes(title=dict(text="Nombre de jours", font=dict(size=12)))
@@ -449,8 +450,8 @@ def page_synthese():
     with st.container(key="hero"):
         g, d = st.columns([1.7, 1])
         with g:
-            sur = ("Portefeuille recommandé" if x["cle"] == "sharpe"
-                   else f"Stratégie affichée · {x['nom']}")
+            sur = (f"Notre suggestion · {len(s['cols'])} actions sur {len(s['R'].columns)}" if s["choix"] == "suggestion"
+                   else f"Vos {len(s['cols'])} actions")
             sous = (f"Valeur atteinte au {s['d1']:%d/%m/%Y} par {ui.eur(m)} placés le {s['d0']:%d/%m/%Y}, avec la "
                     f"répartition {'recommandée' if x['cle'] == 'sharpe' else 'affichée'}.")
             if fi:
@@ -471,8 +472,8 @@ def page_synthese():
         st.plotly_chart(fig_bandeau(s), width="stretch", theme=None, config=ui.CONFIG)
         actions = " · ".join(code(a) for a, w in x["poids"].items() if w >= 0.0005)
         md('<div class="ov-hfoot">' + "".join(f'<div><div class="k">{k}</div><div class="v">{ui.e(v)}</div></div>' for k, v in [
-            ("Montant placé", ui.eur(m)), ("Rendement annualisé", ui.pct(x["rendement"])),
-            ("Actions", actions), ("Plafond par action", f"{ss.plafond} %")]) + "</div>")
+            ("Montant placé", ui.eur(m)), ("Actions", actions), ("Indice de référence", nomi),
+            ("Période", f"{s['d0']:%d/%m/%Y} – {s['d1']:%d/%m/%Y}")]) + "</div>")
 
     # Indicateurs clés
     md(ui.kpis([
@@ -487,17 +488,19 @@ def page_synthese():
          "etat": ("bon" if fi["ratio_information"] >= 0.5 else "moyen" if fi["ratio_information"] >= 0 else "alerte") if fi else "info",
          "x": f"À quel point le portefeuille s'écarte du {nomi}, par an."},
         {"k": "VaR 95 % à 1 jour", "v": ui.pct(-x["var95"], 2),
-         "c": f"soit {ui.eur(x['var_euros'])}" + (f" · {nomi} : {ui.pct(-fi['var_indice'], 2)}" if fi else ""),
+         "c": f"soit {ui.eur(x['var_euros'])}" + (f" · limite {ui.eur(b['perte'])}" if b["perte"] else ""),
          "etat": "alerte" if b["perte"] and x["var_euros"] > b["perte"] else
                  (("bon" if x["var95"] <= fi["var_indice"] else "moyen") if fi else "info"),
-         "x": "95 jours sur 100, la perte du jour ne dépasse pas ce niveau."},
+         "x": "95 jours sur 100, la perte du jour ne dépasse pas ce niveau."
+              + (f" {nomi} : {ui.pct(-fi['var_indice'], 2)}." if fi else "")
+              + (" Alerte si elle dépasse la perte maximale acceptée par le client." if b["perte"] else "")},
     ]))
 
     # Répartition et stratégies
     # Rangée 1 : Répartition | Stratégies ; rangée 2 : Le choix du portefeuille | Rendement/risque
     g, d = st.columns([0.92, 2.08], gap="medium")
     with g, st.container(key="card_rep"):
-        md(ui.h3("Répartition", COURT[x["cle"]]))
+        md(ui.h3("Répartition"))
         st.plotly_chart(fig_donut(s, coul), width="stretch", theme=None, config=ui.CONFIG)
         lg = ""
         for a, w in sorted(x["poids"].items(), key=lambda kv: -kv[1]):
@@ -517,6 +520,11 @@ def page_synthese():
             bulle += (f" L'équipondérée est dominée : la recommandée rapporte plus ({ui.pct(rec['rendement'])} contre "
                       f"{ui.pct(eq['rendement'])}) avec moins de risque ({ui.pct(rec['volatilite'])} contre "
                       f"{ui.pct(eq['volatilite'])}).")
+        tp = next(y for y in s["strategies"] if y["cle"] == "tp")
+        if tp["possible"] and not tp.get("identique"):
+            dv, dr = (rec["volatilite"] - tp["volatilite"]) * 100, (rec["rendement"] - tp["rendement"]) * 100
+            bulle += (f" Face au moins risqué qui bat l'indice, la recommandée prend {ui.num(dv, 1, True)} pt de risque "
+                      f"pour {ui.num(dr, 1, True)} pts de rendement.")
         md(ui.h3("Les stratégies comparées", "Choisissez la stratégie affichée", bulle))
         lignes, cl = [], {}
         for k, y in enumerate(s["strategies"]):
@@ -547,51 +555,28 @@ def page_synthese():
                        if ss.plafond / 100 <= 1 / n_act + 1e-9 else
                        "Ici, les poids optimaux sont les mêmes que l'équipondéré.", "info"))
 
-    # Deuxième rangée, mêmes largeurs que la première : les cartes côte à côte ont la même hauteur
-    g2, d2 = st.columns([0.92, 2.08], gap="medium")
-    with d2, st.container(key="card_rr"):
+    # Deuxième rangée : les deux graphiques côte à côte, même largeur et même hauteur
+    g2, d2 = st.columns(2, gap="medium")
+    with g2, st.container(key="card_rr"):
         md(ui.h3("Rendement en fonction du risque", f"Annualisés, sur {ss.annees} ans"))
-        st.plotly_chart(fig_rr(s, 313), width="stretch", theme=None, config=ui.CONFIG)
+        st.plotly_chart(fig_rr(s, H_RANGEE2), width="stretch", theme=None, config=ui.CONFIG)
         md(legende_rr(s))
-    with g2, st.container(key="card_choix"):
-        md(ui.h3("Le choix du portefeuille"))
-        ens = (f"Notre suggestion ({len(s['cols'])} actions)" if s["choix"] == "suggestion"
-               else f"Vos {len(s['cols'])} actions")
-        md(ui.kv([("Actions", ens), ("Stratégie", x["nom"]), ("Plafond par action", f"{ss.plafond} %"),
-                    ("Montant", ui.eur(m)), ("VaR 95 % à 1 jour", ui.eur(x["var_euros"])),
-                    ("Perte maximale acceptée", ui.eur(b["perte"])), ("Indice de référence", nomi)]))
-        tp = next(y for y in s["strategies"] if y["cle"] == "tp")
-        if tp["possible"] and tp.get("identique"):
-            md(ui.note("Le moins risqué qui bat l'indice donne les mêmes poids.", "ok"))
-        elif tp["possible"]:
-            dv, dr = (rec["volatilite"] - tp["volatilite"]) * 100, (rec["rendement"] - tp["rendement"]) * 100
-            md(ui.note(f"Face au moins risqué qui bat l'indice : {ui.num(dv, 1, True)} pt de risque pour "
-                       f"{ui.num(dr, 1, True)} pts de rendement.", "ok"))
-        st.page_link(P_INDICE, label="Détail face à l'indice")
-
-    # VaR en image
-    with st.container(key="card_var"):
-        md(ui.h3("Les mauvais jours : la VaR en image", f"Rendements quotidiens du portefeuille sur {ss.annees} ans",
+    with d2, st.container(key="card_var"):
+        md(ui.h3("Les mauvais jours (VaR)", "Rendements quotidiens",
                  "Chaque barre compte les jours où le portefeuille a varié de ce pourcentage. Les barres rouges sont les "
                  "5 % de pires jours : la VaR est la frontière entre elles et les autres (méthode du cours, n × 5 % "
                  "arrondi au-dessus)."))
         rp = x["valeur"].pct_change().dropna()
         var = x["var95"]
-        g, d = st.columns([1.75, 1], gap="large")
-        with g:
-            st.plotly_chart(fig_var(rp.values, var), width="stretch", theme=None, config=ui.CONFIG)
-        with d:
-            pires = rp[rp < -var]
-            jour = rp.idxmin()
-            md(f'<div class="ov-mini">Seuil de perte d\'un mauvais jour</div><div class="ov-fig">{ui.pct(-var, 2)}</div>'
-               f'<div class="ov-small" style="margin-bottom:12px">soit {ui.eur(x["var_euros"])} sur {ui.eur(m)}</div>'
-               + ui.kv([("Jours observés", str(len(rp))),
-                        ("Jours plus mauvais que la VaR", f"{len(pires)} ({ui.num(len(pires) / len(rp) * 100, 0)} %)"),
-                        ("Perte moyenne ces jours-là", ui.pct(pires.mean(), 2) if len(pires) else "–"),
-                        ("Pire jour", f"{ui.pct(rp.min(), 2)} le {jour:%d/%m/%Y}")]))
+        st.plotly_chart(fig_var(rp.values, var, H_RANGEE2 - 78), width="stretch", theme=None, config=ui.CONFIG)
         md('<div class="ov-legend2"><span><i class="sq" style="background:#D2382C"></i>Les 5 % de pires jours</span>'
            '<span><i class="sq" style="background:#9DB4E8"></i>Les 95 % autres jours</span>'
            '<span><i class="dash" style="border-color:#0A2540"></i>Seuil de la VaR 95 %</span></div>')
+        pires = rp[rp < -var]
+        jour = rp.idxmin()
+        md(ui.stats([("Jours sous la VaR", f"{len(pires)} sur {len(rp)}"),
+                     ("Perte moyenne ces jours-là", ui.pct(pires.mean(), 2) if len(pires) else "–"),
+                     (f"Pire jour, le {jour:%d/%m/%Y}", ui.pct(rp.min(), 2))]))
 
     # Pourquoi ces actions
     with st.container(key="card_why"):
@@ -1020,10 +1005,8 @@ with st.sidebar:
         st.number_input("Taux sans risque, €STR (%)", min_value=0.0, max_value=10.0, step=0.01, format="%.3f", key="rf")
         st.slider("Plafond par action (%)", min_value=10, max_value=100, step=5, key="plafond")
         st.selectbox("Période (années)", [2, 3, 4, 5], key="annees", help="Relancez l'analyse après un changement de période.")
-    b = ss.get("brut")
-    sous = f"{ui.eur(b['montant'])} · plafond {ss.plafond} % par action" if b else f"plafond {ss.plafond} % par action"
     with st.container(key="side_bas"):
-        md(f'<div class="ov-side"><div class="l">Objectif du client</div><div class="v">Le moins de risque pour un '
-           f'rendement élevé</div><div class="s">{ui.e(sous)}</div></div>')
+        md('<div class="ov-side"><div class="l">Objectif du client</div><div class="v">Le moins de risque pour un '
+           'rendement élevé</div></div>')
 
 courant.run()

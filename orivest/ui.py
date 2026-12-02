@@ -179,6 +179,10 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 .ov-note.neg { background:#FCEBE9; color:#8E1F16; border-color:#F4C9C4; }
 .ov-note.ok { background:#E5F5EC; color:#0A5C35; border-color:#BFE6CF; }
 .ov-small, [data-testid="stMarkdownContainer"] p.ov-small, [data-testid="stMarkdownContainer"] ul.ov-small li { font-size:12.5px !important; color:#5A6A82 !important; line-height:1.5 !important; }
+.ov-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px 16px; margin-top:10px; padding-top:12px; border-top:1px solid #EEF2F8; }
+.ov-stats span { display:block; font-size:11.5px; color:#8794A8; line-height:1.3; }
+.ov-stats b { display:block; font:600 14px var(--f-display); color:#0A2540; margin-top:3px; font-variant-numeric:tabular-nums; }
+@media (max-width:800px) { .ov-stats { grid-template-columns:minmax(0,1fr); } }
 .ov-mini { font-size:11.5px; color:#8794A8; }
 .ov-kv { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px 14px; font-size:13px; }
 .ov-kv span { color:#5A6A82; } .ov-kv b { color:#0A2540; font-variant-numeric:tabular-nums; text-align:right; }
@@ -329,6 +333,11 @@ def kpis(items, legende=False):
                   'À surveiller</span><span><i class="alerte"></i>Alerte : au-delà de votre limite</span>'
                   '<span><i class="info"></i>Information</span></div>')
     return html_
+
+
+def stats(paires):
+    """Petits chiffres clés côte à côte, sous un graphique."""
+    return '<div class="ov-stats">' + "".join(f'<div><span>{e(k)}</span><b>{e(v)}</b></div>' for k, v in paires) + "</div>"
 
 
 def kv(paires):
