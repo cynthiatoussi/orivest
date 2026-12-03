@@ -32,7 +32,7 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] { background:#F3F5F9 !important; color:#0B1B33 !important; }
 [data-testid="stHeader"] { background:transparent !important; }
 [data-testid="stHeader"] * { color:#0A2540 !important; }
-[data-testid="stToolbar"] { display:none; }
+[data-testid="stToolbarActions"], [data-testid="stMainMenu"], [data-testid="stAppDeployButton"] { display:none; }
 .block-container { padding-top:1.6rem !important; padding-bottom:3rem !important; max-width:1320px; }
 [data-testid="stMain"] h1, [data-testid="stMain"] h2, [data-testid="stMain"] h3 { font-family:var(--f-display) !important; color:#0A2540 !important; letter-spacing:-.02em; }
 [data-testid="stMain"] [data-testid="stMarkdownContainer"] p, [data-testid="stMain"] [data-testid="stMarkdownContainer"] li { color:#0B1B33; }
